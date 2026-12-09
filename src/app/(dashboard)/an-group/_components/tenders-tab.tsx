@@ -86,7 +86,7 @@ export const TENDER_STATUS_META: Record<Status, { label: string; cls: string }> 
   IDENTIFIED: { label: "Identified", cls: "bg-zinc-100 text-zinc-700" },
   PREPARING: { label: "Preparing", cls: "bg-amber-100 text-amber-800" },
   SUBMITTED: { label: "Submitted", cls: "bg-blue-100 text-blue-800" },
-  WON: { label: "Won", cls: "bg-green-100 text-green-800" },
+  WON: { label: "Accepted", cls: "bg-green-100 text-green-800" },
   LOST: { label: "Lost", cls: "bg-red-100 text-red-700" },
   NOT_BIDDING: { label: "Not bidding", cls: "bg-zinc-100 text-zinc-500" },
   CANCELLED: { label: "Cancelled", cls: "bg-zinc-100 text-zinc-500" },
@@ -94,6 +94,9 @@ export const TENDER_STATUS_META: Record<Status, { label: string; cls: string }> 
 const STATUSES = Object.keys(TENDER_STATUS_META) as Status[];
 const OPEN: Status[] = ["IDENTIFIED", "PREPARING"];
 const ACTIVE: Status[] = ["IDENTIFIED", "PREPARING", "SUBMITTED"];
+/** Still needs work: not yet decided, or accepted but not delivered or not paid. */
+const inProgress = (t: Tender) =>
+  ACTIVE.includes(t.status) || (t.status === "WON" && (t.delivery_status !== "DELIVERED" || t.payment_status !== "PAID"));
 
 interface FormState {
   tenderNumber: string;
@@ -311,7 +314,7 @@ export function TendersTab() {
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
     return (tenders ?? []).filter((t) => {
-      if (statusFilter === "ACTIVE" && !ACTIVE.includes(t.status)) return false;
+      if (statusFilter === "ACTIVE" && !inProgress(t)) return false;
       if (statusFilter !== "ACTIVE" && statusFilter !== "ALL" && t.status !== statusFilter) return false;
       if (!q) return true;
       return [t.title, t.procuring_entity, t.tender_number, t.category]
@@ -324,6 +327,7 @@ export function TendersTab() {
     const all = tenders ?? [];
     const year = todayIso().slice(0, 4);
     const won = all.filter((t) => t.status === "WON" && (t.result_date ?? t.updated_at).startsWith(year));
+    const accepted = all.filter((t) => t.status === "WON");
     return {
       open: all.filter((t) => OPEN.includes(t.status)).length,
       closingSoon: all.filter((t) => {
@@ -333,6 +337,8 @@ export function TendersTab() {
       submitted: all.filter((t) => t.status === "SUBMITTED").length,
       wonCount: won.length,
       wonValue: won.reduce((s, t) => s + Number(t.contract_value ?? 0), 0),
+      notDelivered: accepted.filter((t) => t.delivery_status !== "DELIVERED"),
+      unpaid: accepted.filter((t) => t.payment_status !== "PAID"),
       year,
     };
   }, [tenders]);
@@ -379,7 +385,19 @@ export function TendersTab() {
 
       {message && <p className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">{message}</p>}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+        <StatCard
+          label="Accepted, not delivered yet"
+          value={tenders ? String(stats.notDelivered.length) : "..."}
+          sub={stats.notDelivered.length ? money(sumValue(stats.notDelivered)) : undefined}
+          tone={stats.notDelivered.length > 0 ? "warn" : "plain"}
+        />
+        <StatCard
+          label="Accepted, not paid yet"
+          value={tenders ? String(stats.unpaid.length) : "..."}
+          sub={stats.unpaid.length ? `${money(sumValue(stats.unpaid))} owed to us` : undefined}
+          tone={stats.unpaid.length > 0 ? "warn" : "plain"}
+        />
         <StatCard label="Open (not yet submitted)" value={tenders ? String(stats.open) : "..."} />
         <StatCard
           label="Closing in 7 days"
@@ -388,7 +406,7 @@ export function TendersTab() {
         />
         <StatCard label="Submitted, awaiting result" value={tenders ? String(stats.submitted) : "..."} />
         <StatCard
-          label={`Won in ${stats.year}`}
+          label={`Accepted in ${stats.year}`}
           value={tenders ? String(stats.wonCount) : "..."}
           sub={stats.wonValue ? money(stats.wonValue) : undefined}
         />
@@ -452,6 +470,8 @@ export function TendersTab() {
                     submittedAt: status === "SUBMITTED" && !form.submittedAt ? todayIso() : form.submittedAt,
                     resultDate:
                       (status === "WON" || status === "LOST") && !form.resultDate ? todayIso() : form.resultDate,
+                    deliveryStatus: status === "WON" && !form.deliveryStatus ? "NOT_DELIVERED" : form.deliveryStatus,
+                    paymentStatus: status === "WON" && !form.paymentStatus ? "UNPAID" : form.paymentStatus,
                   });
                 }}
                 className={inputClass}
@@ -626,7 +646,7 @@ export function TendersTab() {
             className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm"
             aria-label="Filter tenders by status"
           >
-            <option value="ACTIVE">Active (open + submitted)</option>
+            <option value="ACTIVE">In progress (open, submitted, not delivered or not paid)</option>
             <option value="ALL">All tenders</option>
             {STATUSES.map((s) => (
               <option key={s} value={s}>
@@ -659,10 +679,12 @@ export function TendersTab() {
               <thead>
                 <tr className="border-b border-zinc-200 text-xs text-zinc-500">
                   <th className="py-2 pr-4">Deadline</th>
-                  <th className="py-2 pr-4">Tender</th>
+                  <th className="min-w-[14rem] py-2 pr-4">Tender</th>
                   <th className="py-2 pr-4">Issued by</th>
                   <th className="py-2 pr-4">Our bid</th>
                   <th className="py-2 pr-4">Status</th>
+                  <th className="py-2 pr-4">Delivery</th>
+                  <th className="py-2 pr-4">Payment</th>
                   <th className="py-2 pr-4">In charge</th>
                   <th className="py-2 print:hidden" />
                 </tr>
@@ -707,20 +729,12 @@ export function TendersTab() {
                         {TENDER_STATUS_META[t.status].label}
                       </span>
                       {t.submitted_at && <p className="mt-1 text-xs text-zinc-500">Submitted {fmtDate(t.submitted_at)}</p>}
-                      {t.status === "WON" && (t.delivery_status || t.payment_status) && (
-                        <div className="mt-1 flex flex-wrap gap-1">
-                          {t.delivery_status && (
-                            <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${DELIVERY_META[t.delivery_status].cls}`}>
-                              {DELIVERY_META[t.delivery_status].label}
-                            </span>
-                          )}
-                          {t.payment_status && (
-                            <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${PAYMENT_META[t.payment_status].cls}`}>
-                              {PAYMENT_META[t.payment_status].label}
-                            </span>
-                          )}
-                        </div>
-                      )}
+                    </td>
+                    <td className="py-2 pr-4 whitespace-nowrap">
+                      {t.status === "WON" && <Pill meta={t.delivery_status ? DELIVERY_META[t.delivery_status] : null} />}
+                    </td>
+                    <td className="py-2 pr-4 whitespace-nowrap">
+                      {t.status === "WON" && <Pill meta={t.payment_status ? PAYMENT_META[t.payment_status] : null} />}
                     </td>
                     <td className="py-2 pr-4">{t.responsible_name ?? "—"}</td>
                     <td className="py-2 print:hidden">
@@ -731,7 +745,7 @@ export function TendersTab() {
                   </tr>
                   {expanded[t.id] && (
                     <tr className="border-b border-zinc-100 bg-zinc-50/60">
-                      <td colSpan={7} className="px-2 py-3">
+                      <td colSpan={9} className="px-2 py-3">
                         <TenderItems state={expanded[t.id]} />
                       </td>
                     </tr>
@@ -786,4 +800,13 @@ function TenderItems({ state }: { state: ItemRow[] | "loading" | "error" }) {
       </table>
     </div>
   );
+}
+
+function sumValue(list: Tender[]) {
+  return list.reduce((sum, t) => sum + Number(t.contract_value ?? t.bid_amount ?? 0), 0);
+}
+
+function Pill({ meta }: { meta: { label: string; cls: string } | null }) {
+  const m = meta ?? { label: "Not recorded", cls: "bg-zinc-100 text-zinc-500" };
+  return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${m.cls}`}>{m.label}</span>;
 }
