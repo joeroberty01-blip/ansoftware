@@ -1,0 +1,21 @@
+import { NextResponse } from "next/server";
+import { logAudit } from "@/lib/audit";
+import { badRequest, readJson, requireAnGroupAdmin } from "@/lib/an-group-access";
+import { voidSchema } from "@/lib/validation/an-group";
+import { voidAnEntry } from "@/lib/repo/an-group";
+
+// Entries are never deleted or edited: a wrong one is voided with a reason
+// (it stays on file but no longer counts) and entered again correctly.
+export async function PATCH(req: Request, ctx: RouteContext<"/api/an-group/income/[id]">) {
+  const { session, error } = await requireAnGroupAdmin();
+  if (!session) return error;
+  const { id } = await ctx.params;
+  const parsed = voidSchema.safeParse(await readJson(req));
+  if (!parsed.success) return badRequest(parsed.error.issues[0]?.message ?? "Invalid data");
+  const amount = await voidAnEntry("an_income", id, parsed.data.reason, session.id);
+  if (amount === null) {
+    return NextResponse.json({ error: "Entry not found, or it was already voided." }, { status: 404 });
+  }
+  await logAudit({ userId: session.id, action: "AN_INCOME_VOIDED", entity: "an_income", entityId: id, amount, meta: { reason: parsed.data.reason } });
+  return NextResponse.json({ ok: true });
+}

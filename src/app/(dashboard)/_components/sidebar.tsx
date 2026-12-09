@@ -19,6 +19,7 @@ import {
   CalendarClock,
   Repeat,
   UserCheck,
+  Briefcase,
   type LucideIcon,
 } from "@/components/icons";
 import type { UserRole } from "@/lib/types";
@@ -125,6 +126,13 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Marketing Tools",
     href: "/marketing",
     icon: Megaphone,
+    hideForStaff: true,
+    group: "other",
+  },
+  {
+    label: "AN Group",
+    href: "/an-group",
+    icon: Briefcase,
     hideForStaff: true,
     group: "other",
   },

@@ -1,0 +1,61 @@
+"use client";
+
+import { useRouter, useSearchParams } from "next/navigation";
+import { ClientsTab } from "./clients-tab";
+import { LedgerTab } from "./ledger-tab";
+import { OverviewTab } from "./overview-tab";
+import { TendersTab } from "./tenders-tab";
+
+const TABS = [
+  { key: "overview", label: "Overview" },
+  { key: "tenders", label: "Tenders" },
+  { key: "clients", label: "Cleaning Clients" },
+  { key: "income", label: "Income" },
+  { key: "expenses", label: "Expenses" },
+] as const;
+type TabKey = (typeof TABS)[number]["key"];
+
+export function AnGroupView() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const requested = params.get("tab");
+  const tab: TabKey = TABS.some((t) => t.key === requested) ? (requested as TabKey) : "overview";
+
+  const openTab = (key: string) => router.replace(`/an-group?tab=${key}`, { scroll: false });
+
+  return (
+    <div className="flex flex-col gap-4 p-4 sm:p-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight text-zinc-900">AN Group</h1>
+        <p className="text-sm text-zinc-500">
+          The cleaning branch of Afya Nyumbani. Its books are kept here, apart from the home-care finance.
+        </p>
+      </div>
+
+      <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0 print:hidden">
+        <div role="tablist" aria-label="AN Group sections" className="flex w-max gap-1 rounded-xl bg-zinc-100 p-1">
+          {TABS.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.key}
+              onClick={() => openTab(t.key)}
+              className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+                tab === t.key ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-600 hover:text-zinc-900"
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {tab === "overview" && <OverviewTab onOpenTab={openTab} />}
+      {tab === "tenders" && <TendersTab />}
+      {tab === "clients" && <ClientsTab />}
+      {tab === "income" && <LedgerTab key="income" kind="income" />}
+      {tab === "expenses" && <LedgerTab key="expenses" kind="expenses" />}
+    </div>
+  );
+}

@@ -1,0 +1,24 @@
+import { NextResponse } from "next/server";
+import { logAudit } from "@/lib/audit";
+import { badRequest, monthParam, readJson, requireAnGroupAdmin } from "@/lib/an-group-access";
+import { anExpenseSchema } from "@/lib/validation/an-group";
+import { anClientExists, anTenderExists, createAnExpense, listAnExpenses } from "@/lib/repo/an-group";
+
+export async function GET(req: Request) {
+  const { session, error } = await requireAnGroupAdmin();
+  if (!session) return error;
+  const month = monthParam(req);
+  return NextResponse.json({ month, entries: await listAnExpenses(month) });
+}
+
+export async function POST(req: Request) {
+  const { session, error } = await requireAnGroupAdmin();
+  if (!session) return error;
+  const parsed = anExpenseSchema.safeParse(await readJson(req));
+  if (!parsed.success) return badRequest(parsed.error.issues[0]?.message ?? "Invalid data");
+  if (parsed.data.clientId && !(await anClientExists(parsed.data.clientId))) return badRequest("That client wasn't found.");
+  if (parsed.data.tenderId && !(await anTenderExists(parsed.data.tenderId))) return badRequest("That tender wasn't found.");
+  const id = await createAnExpense(parsed.data, session.id);
+  await logAudit({ userId: session.id, action: "AN_EXPENSE_CREATED", entity: "an_expense", entityId: id, amount: parsed.data.amount });
+  return NextResponse.json({ id }, { status: 201 });
+}

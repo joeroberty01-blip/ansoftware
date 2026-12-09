@@ -40,6 +40,8 @@ const PROTECTED_PREFIXES = [
   "/api/attendance",
   "/part-time-visits",
   "/api/part-time-visits",
+  "/an-group",
+  "/api/an-group",
 ];
 
 const ADMIN_ONLY_PREFIXES = [
@@ -55,6 +57,8 @@ const ADMIN_ONLY_PREFIXES = [
   "/marketing",
   "/api/marketing",
   "/attendance",
+  "/an-group",
+  "/api/an-group",
 ];
 
 // "My own profile" routes: STAFF must be able to reach these even though
@@ -158,5 +162,7 @@ export const config = {
     "/api/attendance/:path*",
     "/part-time-visits/:path*",
     "/api/part-time-visits/:path*",
+    "/an-group/:path*",
+    "/api/an-group/:path*",
   ],
 };
