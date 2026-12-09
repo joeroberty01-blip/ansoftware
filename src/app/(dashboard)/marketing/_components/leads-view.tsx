@@ -40,8 +40,23 @@ interface Lead {
   converted_patient_label: string | null;
   converted_an_client_id: string | null;
   converted_an_client_name: string | null;
+  converted_booking_id: string | null;
   follow_up_count: number;
 }
+
+interface PhoneMatch {
+  kind: "lead" | "booking" | "patient" | "an_client";
+  id: string;
+  label: string;
+  detail: string;
+}
+
+const MATCH_KIND: Record<PhoneMatch["kind"], string> = {
+  lead: "Lead",
+  booking: "Booking",
+  patient: "Patient",
+  an_client: "AN Group client",
+};
 
 interface FollowUp {
   id: string;
@@ -90,7 +105,7 @@ const COPY: Record<LeadsScope, { title: string; intro: string; becameLabel: stri
     empty: "No leads recorded yet.",
   },
   AFYA_NYUMBANI: {
-    title: "Client Follow-ups",
+    title: "Leads",
     intro: "People who asked about home care, with their numbers. Record every call or WhatsApp until they become a patient.",
     becameLabel: "Became a patient",
     empty: "No home-care leads yet. Add the people who call or message about our services.",
@@ -164,7 +179,16 @@ function FollowUpDate({ lead }: { lead: Lead }) {
   );
 }
 
-function PhoneLinks({ phone }: { phone: string | null }) {
+/** The first WhatsApp message to a lead, in Swahili (client-facing). */
+function whatsappText(lead: Lead): string {
+  const first = lead.name.trim().split(/\s+/)[0] || lead.name;
+  if (lead.business === "AN_GROUP") {
+    return `Habari ${first}, ni AN Group. Tunafuatilia ombi lako kuhusu huduma za usafi${lead.interest ? ` (${lead.interest})` : ""}. Ni lini tunaweza kuja kuangalia eneo na kukupa bei?`;
+  }
+  return `Habari ${first}, ni Afya Nyumbani. Tunafuatilia ombi lako kuhusu ${lead.interest || "huduma ya nurse nyumbani"}. Nurse wetu anaweza kuja kufanya tathmini nyumbani. Ni siku na muda gani unakufaa?`;
+}
+
+function PhoneLinks({ phone, lead }: { phone: string | null; lead?: Lead }) {
   if (!phone) return <span className="text-xs text-amber-700">No number yet</span>;
   const wa = whatsappNumber(phone);
   return (
@@ -176,7 +200,8 @@ function PhoneLinks({ phone }: { phone: string | null }) {
         </a>
         {wa && (
           <a
-            href={`https://wa.me/${wa}`}
+            href={`https://wa.me/${wa}${lead ? `?text=${encodeURIComponent(whatsappText(lead))}` : ""}`}
+            title={lead ? "Opens WhatsApp with a ready follow-up message" : undefined}
             target="_blank"
             rel="noopener noreferrer"
             className="rounded-md bg-green-50 px-2 py-0.5 text-xs font-medium text-green-700 hover:bg-green-100"
@@ -215,7 +240,31 @@ export function LeadsView({
   const [filter, setFilter] = useState("OPEN");
   const [search, setSearch] = useState("");
   const [panel, setPanel] = useState<Panel>(null);
+  const [matches, setMatches] = useState<PhoneMatch[]>([]);
+  const [booking, setBooking] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const formPhone = form?.phone ?? "";
+
+  // Already on file? Checked as the number is typed, so nobody is recorded twice.
+  useEffect(() => {
+    let cancelled = false;
+    const digits = formPhone.replace(/\D/g, "");
+    const t = setTimeout(() => {
+      if (digits.length < 9) {
+        if (!cancelled) setMatches([]);
+        return;
+      }
+      const q = new URLSearchParams({ phone: formPhone });
+      if (editingId) q.set("exclude", editingId);
+      getJson(`/api/marketing/phone-check?${q}`)
+        .then((j: { matches: PhoneMatch[] }) => !cancelled && setMatches(j.matches))
+        .catch(() => !cancelled && setMatches([]));
+    }, 400);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [formPhone, editingId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -249,6 +298,10 @@ export function LeadsView({
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!form) return;
+    if (!editingId && matches.length > 0) {
+      const list = matches.map((m) => `${MATCH_KIND[m.kind]}: ${m.label}`).join("\n");
+      if (!window.confirm(`This number is already on file:\n${list}\n\nSave a new lead anyway?`)) return;
+    }
     setSaving(true);
     setFormError(null);
     const { ok, json } = await sendJson(
@@ -267,6 +320,19 @@ export function LeadsView({
     await reload();
   }
 
+  const makeBooking = async (l: Lead) => {
+    if (!window.confirm(`Make a booking (service request) for ${l.name}? Follow-ups then continue on the booking, and its history links back to this lead.`)) return;
+    setBooking(l.id);
+    const { ok, json } = await sendJson(`/api/marketing/leads/${l.id}/to-booking`, "POST", {});
+    setBooking(null);
+    if (!ok) {
+      setMessage(null);
+      window.alert(json.error ?? "Couldn't make the booking.");
+      return;
+    }
+    await done(`Booking made for ${l.name}. Follow it up under Bookings until they become a patient.`);
+  };
+
   const done = async (text: string) => {
     setPanel(null);
     setMessage(text);
@@ -280,7 +346,7 @@ export function LeadsView({
     const openLeads = all.filter((l) => !CLOSED.includes(l.status));
     return {
       open: openLeads.length,
-      due: openLeads.filter((l) => l.next_follow_up && l.next_follow_up.slice(0, 10) <= today).length,
+      due: openLeads.filter((l) => !l.converted_booking_id && l.next_follow_up && l.next_follow_up.slice(0, 10) <= today).length,
       converted: all.filter((l) => l.status === "CONVERTED" && (l.converted_at ?? l.updated_at).slice(0, 7) === month).length,
       noNumber: openLeads.filter((l) => !l.phone).length,
     };
@@ -290,7 +356,7 @@ export function LeadsView({
     const q = search.trim().toLowerCase();
     return (leads ?? []).filter((l) => {
       if (filter === "OPEN" && CLOSED.includes(l.status)) return false;
-      if (filter === "DUE" && (CLOSED.includes(l.status) || !l.next_follow_up || l.next_follow_up.slice(0, 10) > today)) return false;
+      if (filter === "DUE" && (CLOSED.includes(l.status) || l.converted_booking_id || !l.next_follow_up || l.next_follow_up.slice(0, 10) > today)) return false;
       if (!["OPEN", "DUE", "ALL"].includes(filter) && l.status !== filter) return false;
       if (!q) return true;
       return [l.name, l.organization, l.phone, l.location, l.interest]
@@ -374,6 +440,27 @@ export function LeadsView({
             <div>
               <label className={labelClass} htmlFor="ld-phone">Phone number</label>
               <input id="ld-phone" type="tel" value={form.phone} onChange={field("phone")} className={inputClass} placeholder="e.g. 0712 345 678" />
+              {matches.length > 0 && (
+                <div className="mt-1 rounded-lg bg-amber-50 px-2 py-1.5 text-xs text-amber-900">
+                  <p className="font-semibold">Already on file with this number:</p>
+                  <ul className="mt-0.5">
+                    {matches.map((m) => (
+                      <li key={`${m.kind}-${m.id}-${m.label}`}>
+                        {MATCH_KIND[m.kind]}:{" "}
+                        {m.kind === "patient" && isAdmin && m.id ? (
+                          <Link href={`/patients/${m.id}`} className="underline">{m.label}</Link>
+                        ) : m.kind === "booking" && m.id ? (
+                          <Link href={`/bookings/${m.id}`} className="underline">{m.label}</Link>
+                        ) : (
+                          m.label
+                        )}
+                        {m.detail ? ` (${statusLabel(m.detail)})` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                  {!editingId && <p className="mt-0.5">Record a follow-up on the existing one instead of adding them again.</p>}
+                </div>
+              )}
             </div>
             <div>
               <label className={labelClass} htmlFor="ld-org">Organisation (optional)</label>
@@ -509,7 +596,7 @@ export function LeadsView({
                           </p>
                           {l.notes && <p className="mt-0.5 line-clamp-2 text-xs text-zinc-500">{l.notes}</p>}
                         </td>
-                        <td className="py-2 pr-4 text-sm"><PhoneLinks phone={l.phone} /></td>
+                        <td className="py-2 pr-4 text-sm"><PhoneLinks phone={l.phone} lead={l} /></td>
                         <td className="py-2 pr-4">
                           <p>{l.interest ?? "—"}</p>
                           <p className="text-xs text-zinc-500">
@@ -530,6 +617,17 @@ export function LeadsView({
                               )}
                             </p>
                           )}
+                          {l.converted_booking_id && !closed && (
+                            <p className="mt-1 text-xs font-medium text-blue-800">
+                              {isAdmin ? (
+                                <Link href={`/bookings/${l.converted_booking_id}`} className="hover:underline">
+                                  Booking made → open
+                                </Link>
+                              ) : (
+                                "Booking made: the Admin follows up"
+                              )}
+                            </p>
+                          )}
                           {l.last_contact && <p className="mt-1 text-xs text-zinc-500">Last contact: {fmtDate(l.last_contact)}</p>}
                         </td>
                         <td className="py-2 pr-4 whitespace-nowrap"><FollowUpDate lead={l} /></td>
@@ -543,6 +641,17 @@ export function LeadsView({
                             <button type="button" onClick={() => toggle("history")} className={smallBtn}>
                               History ({l.follow_up_count})
                             </button>
+                            {!closed && !l.converted_booking_id && isAdmin && l.business !== "AN_GROUP" && scope !== "AN_GROUP" && (
+                              <button
+                                type="button"
+                                disabled={booking === l.id}
+                                onClick={() => makeBooking(l)}
+                                className={smallBtn}
+                                title="They asked for the service: turn this lead into a booking"
+                              >
+                                {booking === l.id ? "Making..." : "Make a booking"}
+                              </button>
+                            )}
                             {!closed && (
                               <button type="button" onClick={() => toggle("convert")} className={smallBtn}>
                                 {scope === "AN_GROUP" || (scope === "ALL" && l.business === "AN_GROUP") ? "Became a client" : "Became a patient"}

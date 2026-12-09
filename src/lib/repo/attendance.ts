@@ -302,7 +302,7 @@ export async function listStaffWithoutCheckIn(
     `SELECT s.id AS staff_id, u.full_name, s.profession::text AS profession
      FROM staff s JOIN users u ON u.id = s.user_id
      WHERE u.status = 'APPROVED' AND s.employment_status = 'ACTIVE'
-       AND s.profession <> 'ADMIN_STAFF'
+       AND s.profession NOT IN ('ADMIN_STAFF', 'MARKETING')
        AND NOT EXISTS (SELECT 1 FROM staff_attendance a WHERE a.staff_id = s.id AND a.work_date = $1::date)
      ORDER BY u.full_name`,
     [date]
@@ -469,5 +469,37 @@ export async function setAttendancePlace(id: string, which: "in" | "out", place:
       ? `UPDATE staff_attendance SET check_in_place = $2 WHERE id = $1`
       : `UPDATE staff_attendance SET check_out_place = $2 WHERE id = $1`,
     [id, place]
+  );
+}
+
+export interface HomeSuggestion {
+  patient_id: string;
+  patient_number: string;
+  patient_name: string;
+  attendance_id: string;
+  check_in_at: string;
+  staff_name: string;
+  place: string | null;
+  accuracy_m: number | null;
+  check_ins: number;
+}
+
+/**
+ * Patients whose home is not saved yet, each with the most accurate GPS
+ * check-in made at them, so an Admin can save the home in one tap.
+ */
+export async function listHomeSuggestions(): Promise<HomeSuggestion[]> {
+  return query<HomeSuggestion>(
+    `SELECT DISTINCT ON (p.id)
+            p.id AS patient_id, p.patient_number, p.full_name AS patient_name,
+            a.id AS attendance_id, a.check_in_at, u.full_name AS staff_name,
+            a.check_in_place AS place, ROUND(a.check_in_accuracy_m)::int AS accuracy_m,
+            (SELECT COUNT(*)::int FROM staff_attendance x WHERE x.patient_id = p.id AND x.check_in_lat IS NOT NULL) AS check_ins
+       FROM patients p
+       JOIN staff_attendance a ON a.patient_id = p.id AND a.check_in_lat IS NOT NULL
+       JOIN staff s ON s.id = a.staff_id
+       JOIN users u ON u.id = s.user_id
+      WHERE p.home_lat IS NULL
+      ORDER BY p.id, a.check_in_accuracy_m ASC NULLS LAST, a.check_in_at DESC`
   );
 }

@@ -206,7 +206,7 @@ export async function getDashboardOverview(
     {
       label: "New bookings waiting",
       count: newBookingsCount,
-      href: "/bookings",
+      href: "/follow-ups?tab=bookings",
     },
     {
       label: "Staff licences expiring soon",

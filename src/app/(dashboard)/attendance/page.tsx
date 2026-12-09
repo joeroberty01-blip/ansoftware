@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ListToolbar } from "../_components/list-toolbar";
 import { NO_GPS_LABEL, mapsUrl } from "@/lib/geo";
+import { HomeSuggestions } from "./home-suggestions";
 import { WEAK_ACCURACY_M } from "@/lib/locate";
 
 interface Row {
@@ -374,6 +375,8 @@ export default function AttendancePage() {
               </div>
             )}
           </div>
+
+          <HomeSuggestions onSaved={load} />
 
           {missing.length > 0 && (
             <div className="rounded-xl border border-orange-200 bg-orange-50 p-4">

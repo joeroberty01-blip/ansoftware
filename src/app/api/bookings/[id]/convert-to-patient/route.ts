@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { getBookingById, updateBooking } from "@/lib/repo/bookings";
 import { createPatient } from "@/lib/repo/patients";
+import { logAudit } from "@/lib/audit";
+import { convertLeadsOfBooking } from "@/lib/repo/marketing-workspace";
 
 export async function POST(
   _req: Request,
@@ -44,6 +46,17 @@ export async function POST(
   });
 
   const updated = await updateBooking(id, { patientId: patient.id });
+  // The lead this request came from (Clients & Follow-ups) became this patient too.
+  const leads = await convertLeadsOfBooking(id, patient.id).catch(() => [] as string[]);
+  for (const leadId of leads) {
+    await logAudit({
+      userId: session.id,
+      action: "MARKETING_LEAD_CONVERTED",
+      entity: "marketing_lead",
+      entityId: leadId,
+      meta: { patientId: patient.id, bookingId: id },
+    }).catch(() => undefined);
+  }
 
   return NextResponse.json({ patient, booking: updated });
 }

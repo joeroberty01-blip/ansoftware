@@ -16,7 +16,6 @@ import {
   FileSpreadsheet,
   Megaphone,
   Settings,
-  CalendarClock,
   Repeat,
   UserCheck,
   Briefcase,
@@ -47,7 +46,8 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard, group: "main" },
   { label: "Patients", href: "/patients", icon: HeartPulse, area: "clinical", group: "main" },
   { label: "Home Visits", href: "/home-visits", icon: MapPinned, area: "clinical", alsoMarketing: true, group: "main" },
-  { label: "Client Follow-ups", href: "/follow-ups", icon: Phone, area: "marketing", group: "main" },
+  // Leads and bookings together; the badge counts bookings needing action (Admins).
+  { label: "Clients & Follow-ups", href: "/follow-ups", icon: Phone, area: "marketing", badgeKey: "newBookings", group: "main" },
   {
     label: "Part-time Visits",
     href: "/part-time-visits",
@@ -60,14 +60,6 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/attendance",
     icon: UserCheck,
     hideForStaff: true,
-    group: "main",
-  },
-  {
-    label: "Bookings",
-    href: "/bookings",
-    icon: CalendarClock,
-    hideForStaff: true,
-    badgeKey: "newBookings",
     group: "main",
   },
   {

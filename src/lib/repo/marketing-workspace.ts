@@ -186,6 +186,7 @@ export interface LeadRow {
   converted_patient_label: string | null;
   converted_an_client_id: string | null;
   converted_an_client_name: string | null;
+  converted_booking_id: string | null;
   follow_up_count: number;
 }
 
@@ -396,6 +397,169 @@ export async function listLeadLinkOptions(): Promise<{
     query<{ id: string; label: string }>(`SELECT id, name AS label FROM an_clients ORDER BY name`),
   ]);
   return { patients, anClients };
+}
+
+// ---------------- Lead → booking, duplicates, call list, sources ----------------
+
+const LEAD_TO_BOOKING_SOURCE: Record<string, string> = {
+  FACEBOOK: "SOCIAL",
+  INSTAGRAM: "SOCIAL",
+  TIKTOK: "SOCIAL",
+  WHATSAPP: "SOCIAL",
+  WEBSITE: "WEBSITE",
+  REFERRAL: "CLIENT_REFERRAL",
+  EVENT: "COMMUNITY",
+  FIELD_VISIT: "COMMUNITY",
+};
+
+/**
+ * Turns a home-care lead into a booking (service request) and links them.
+ * Returns the booking id, the existing one if this lead already has one, or
+ * null when the lead is missing or has no phone number.
+ */
+export async function createBookingFromLead(leadId: string, userId: string): Promise<{ id: string; created: boolean } | null> {
+  return withTransaction(async (c) => {
+    const r = await c.query<LeadRow>(`SELECT * FROM marketing_leads WHERE id = $1 FOR UPDATE`, [leadId]);
+    const l = r.rows[0];
+    if (!l || !l.phone) return null;
+    if (l.converted_booking_id) return { id: l.converted_booking_id, created: false };
+    const notes = [l.notes, l.location ? `Location: ${l.location}` : null, `From lead added on ${String(l.created_at).slice(0, 10)}.`]
+      .filter(Boolean)
+      .join("\n");
+    const b = await c.query<{ id: string }>(
+      `INSERT INTO bookings (full_name, phone, service_type, notes, created_by_id, source, source_detail, next_follow_up_date)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8::date, (now() AT TIME ZONE 'Africa/Dar_es_Salaam')::date))
+       RETURNING id`,
+      [
+        l.name,
+        l.phone,
+        l.interest || "Home care",
+        notes,
+        userId,
+        LEAD_TO_BOOKING_SOURCE[l.source] ?? "OTHER",
+        `Lead: ${l.source.replace(/_/g, " ").toLowerCase()}`,
+        l.next_follow_up,
+      ]
+    );
+    const id = b.rows[0].id;
+    await c.query(
+      `UPDATE marketing_leads SET converted_booking_id = $2,
+              status = CASE WHEN status IN ('NEW', 'CONTACTED') THEN 'INTERESTED' ELSE status END,
+              updated_at = now()
+        WHERE id = $1`,
+      [leadId, id]
+    );
+    return { id, created: true };
+  });
+}
+
+/** A booking became a patient: the lead it came from did too. */
+export async function convertLeadsOfBooking(bookingId: string, patientId: string): Promise<string[]> {
+  const rows = await query<{ id: string }>(
+    `UPDATE marketing_leads
+        SET status = 'CONVERTED', converted_patient_id = $2, converted_at = COALESCE(converted_at, now()),
+            next_follow_up = NULL, updated_at = now()
+      WHERE converted_booking_id = $1 AND status <> 'CONVERTED' RETURNING id`,
+    [bookingId, patientId]
+  );
+  return rows.map((r) => r.id);
+}
+
+export interface PhoneMatch {
+  kind: "lead" | "booking" | "patient" | "an_client";
+  id: string;
+  label: string;
+  detail: string;
+}
+
+/** Last 9 digits: "0712 345 678", "+255712345678" and "712345678" all match. */
+export function phoneKey(phone: string): string | null {
+  const d = phone.replace(/\D/g, "");
+  return d.length >= 9 ? d.slice(-9) : null;
+}
+
+/** Everyone already on file with this phone number. */
+export async function findPhoneMatches(phone: string, excludeLeadId: string | null = null): Promise<PhoneMatch[]> {
+  const key = phoneKey(phone);
+  if (!key) return [];
+  const digits = (col: string) => `right(regexp_replace(COALESCE(${col}, ''), '\\D', '', 'g'), 9)`;
+  return query<PhoneMatch>(
+    `SELECT 'lead' AS kind, id, name AS label, status AS detail FROM marketing_leads
+      WHERE ${digits("phone")} = $1 AND ($2::text IS NULL OR id <> $2)
+     UNION ALL
+     SELECT 'booking', id, full_name, status::text FROM bookings WHERE ${digits("phone")} = $1
+     UNION ALL
+     SELECT 'patient', id, patient_number || ' · ' || full_name, '' FROM patients
+      WHERE ${digits("phone")} = $1 OR ${digits("emergency_contact_phone")} = $1
+     UNION ALL
+     SELECT 'an_client', id, name, status FROM an_clients WHERE ${digits("phone")} = $1
+     LIMIT 10`,
+    [key, excludeLeadId]
+  );
+}
+
+export interface CallItem {
+  kind: "lead" | "booking";
+  id: string;
+  name: string;
+  phone: string | null;
+  business: string;
+  interest: string | null;
+  status: string;
+  next_follow_up: string;
+  overdue: boolean;
+}
+
+/** Leads (and, for Admins, bookings) to contact today or already overdue. */
+export async function listCallToday(includeBookings: boolean, business: "AFYA_NYUMBANI" | "AN_GROUP" | null): Promise<CallItem[]> {
+  const today = `(now() AT TIME ZONE 'Africa/Dar_es_Salaam')::date`;
+  const leads = query<CallItem>(
+    `SELECT 'lead' AS kind, id, name, phone, business, interest, status, next_follow_up::text AS next_follow_up,
+            next_follow_up < ${today} AS overdue
+       FROM marketing_leads
+      WHERE status NOT IN ('CONVERTED', 'NOT_INTERESTED') AND converted_booking_id IS NULL
+        AND next_follow_up <= ${today}
+        AND ($1::text IS NULL OR business IN ($1, 'BOTH'))`,
+    [business]
+  );
+  const bookings = includeBookings
+    ? query<CallItem>(
+        `SELECT 'booking' AS kind, id, full_name AS name, phone, 'AFYA_NYUMBANI' AS business,
+                service_type AS interest, status::text AS status, next_follow_up_date::text AS next_follow_up,
+                next_follow_up_date < ${today} AS overdue
+           FROM bookings
+          WHERE status IN ('NEW', 'ASSIGNED') AND patient_id IS NULL AND next_follow_up_date <= ${today}`
+      )
+    : Promise.resolve([] as CallItem[]);
+  const all = [...(await leads), ...(await bookings)];
+  return all.sort((a, b) => a.next_follow_up.localeCompare(b.next_follow_up) || a.name.localeCompare(b.name));
+}
+
+export interface SourceRow {
+  kind: "lead" | "booking";
+  source: string | null;
+  total: number;
+  converted: number;
+}
+
+/** Where people came from and how many became patients/clients; since = "YYYY-MM-DD" or all time. */
+export async function getSourceReport(since: string | null): Promise<SourceRow[]> {
+  const rows = await query<{ kind: "lead" | "booking"; source: string | null; total: string; converted: string }>(
+    `SELECT 'lead' AS kind, source, COUNT(*)::text AS total,
+            COUNT(*) FILTER (WHERE status = 'CONVERTED')::text AS converted
+       FROM marketing_leads
+      WHERE converted_booking_id IS NULL AND ($1::date IS NULL OR created_at >= $1::date)
+      GROUP BY source
+     UNION ALL
+     SELECT 'booking', source, COUNT(*)::text, COUNT(*) FILTER (WHERE patient_id IS NOT NULL)::text
+       FROM bookings
+      WHERE ($1::date IS NULL OR created_at >= $1::date)
+      GROUP BY source`,
+    [since]
+  );
+  return rows
+    .map((r) => ({ kind: r.kind, source: r.source, total: Number(r.total), converted: Number(r.converted) }))
+    .sort((a, b) => b.total - a.total);
 }
 
 // ---------------- Visit summary (no patient details) ----------------
