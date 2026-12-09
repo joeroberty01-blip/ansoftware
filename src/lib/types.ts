@@ -8,7 +8,8 @@ export type Profession =
   | "DOCTOR"
   | "CHW"
   | "ADMIN_STAFF"
-  | "ACCOUNTANT";
+  | "ACCOUNTANT"
+  | "MARKETING";
 export type EmploymentStatus = "ACTIVE" | "INACTIVE" | "TERMINATED";
 export type LeaveStatus = "PENDING" | "APPROVED" | "REJECTED";
 export type PayrollStatus = "PENDING" | "PAID";

@@ -122,7 +122,7 @@ interface AssignedPatient {
 
 const DUTY_STATUSES = ["PENDING", "IN_PROGRESS", "COMPLETED"];
 
-const PROFESSIONS = ["NURSE", "DOCTOR", "CHW", "ADMIN_STAFF", "ACCOUNTANT"];
+const PROFESSIONS = ["NURSE", "DOCTOR", "CHW", "ADMIN_STAFF", "ACCOUNTANT", "MARKETING"];
 const EMPLOYMENT_STATUSES = ["ACTIVE", "INACTIVE", "TERMINATED"];
 
 function fmt(value: string) {

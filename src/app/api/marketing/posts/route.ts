@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { assertMarketingAccess } from "@/lib/permissions";
 import { createPostSchema } from "@/lib/validation/marketing";
 import { createPost, listPosts } from "@/lib/repo/marketing";
 
@@ -11,6 +12,9 @@ export async function GET() {
       { status: 401 }
     );
   }
+  // Admin or the Marketing Officer.
+  const denied = await assertMarketingAccess(session);
+  if (denied) return denied;
 
   const posts = await listPosts();
   return NextResponse.json({ posts });
@@ -24,6 +28,9 @@ export async function POST(req: Request) {
       { status: 401 }
     );
   }
+  // Admin or the Marketing Officer.
+  const denied = await assertMarketingAccess(session);
+  if (denied) return denied;
 
   const body = await req.json();
   const parsed = createPostSchema.safeParse(body);

@@ -113,6 +113,7 @@ const PROFESSION_LABELS: Record<string, string> = {
   CHW: "COMMUNITY HEALTH WORKER",
   ADMIN_STAFF: "ADMIN STAFF",
   ACCOUNTANT: "ACCOUNTANT",
+  MARKETING: "MARKETING OFFICER",
 };
 
 interface StaffIdCardData {

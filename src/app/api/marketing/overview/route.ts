@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { assertMarketingAccess } from "@/lib/permissions";
 import { countPostsThisMonth, getPostsByPlatform } from "@/lib/repo/marketing";
 
 export async function GET() {
@@ -10,9 +11,9 @@ export async function GET() {
       { status: 401 }
     );
   }
-  if (session.role !== "ADMIN") {
-    return NextResponse.json({ error: "You don't have permission to do this." }, { status: 403 });
-  }
+  // Admin or the Marketing Officer.
+  const denied = await assertMarketingAccess(session);
+  if (denied) return denied;
 
   const [postsThisMonth, postsByPlatform] = await Promise.all([
     countPostsThisMonth(),

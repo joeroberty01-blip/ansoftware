@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { getStaffByUserId } from "@/lib/repo/staff";
-import { canAccessBilling } from "@/lib/permissions";
+import { canAccessBilling, canAccessMarketing } from "@/lib/permissions";
 import { listPendingStaff } from "@/lib/repo/users";
 import { listLowStockItems } from "@/lib/repo/inventory";
 import { countOutstandingInvoices } from "@/lib/repo/invoices";
@@ -24,7 +24,9 @@ export default async function DashboardLayout({
 
   const staff = user.role === "ADMIN" ? null : await getStaffByUserId(user.id);
   const canBilling = canAccessBilling(user.role, staff?.profession, staff?.is_chief_co);
-  const canClinical = user.role === "ADMIN" || staff?.profession !== "ACCOUNTANT";
+  const canClinical =
+    user.role === "ADMIN" || (staff?.profession !== "ACCOUNTANT" && staff?.profession !== "MARKETING");
+  const canMarketing = canAccessMarketing(user.role, staff?.profession);
   const canPartTime = user.role === "ADMIN" || !!staff?.is_chief_co;
 
   let pendingStaffCount = 0;
@@ -73,7 +75,8 @@ export default async function DashboardLayout({
     user.role !== "ADMIN" &&
     staff &&
     staff.profession !== "ADMIN_STAFF" &&
-    staff.profession !== "ACCOUNTANT"
+    staff.profession !== "ACCOUNTANT" &&
+    staff.profession !== "MARKETING"
   ) {
     try {
       const r = await getAttendanceReminder(staff);
@@ -102,6 +105,7 @@ export default async function DashboardLayout({
       canBilling={canBilling}
       canClinical={canClinical}
       canPartTime={canPartTime}
+      canMarketing={canMarketing}
       isChiefCo={!!staff?.is_chief_co}
       accountTitle={accountTitle}
       pendingStaffCount={pendingStaffCount}

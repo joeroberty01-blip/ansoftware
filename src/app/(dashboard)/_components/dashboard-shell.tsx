@@ -63,6 +63,7 @@ export function DashboardShell({
   canBilling,
   canClinical,
   canPartTime,
+  canMarketing = false,
   isChiefCo = false,
   accountTitle = null,
   pendingStaffCount,
@@ -78,6 +79,7 @@ export function DashboardShell({
   canBilling: boolean;
   canClinical: boolean;
   canPartTime: boolean;
+  canMarketing?: boolean;
   isChiefCo?: boolean;
   /** Set per account by the Admin, e.g. "C.E.O"; otherwise from the role. */
   accountTitle?: string | null;
@@ -153,6 +155,7 @@ export function DashboardShell({
             canBilling={canBilling}
             canClinical={canClinical}
             canPartTime={canPartTime}
+            canMarketing={canMarketing}
             badges={{
               pendingStaff: pendingStaffCount,
               lowStock: lowStockCount,
@@ -224,6 +227,7 @@ export function DashboardShell({
                         (isChiefCo && link.href === "/patients/new") ||
                         (link.href !== "/patients/new" &&
                           link.href !== "/bookings/new" &&
+                          (link.href !== "/home-visits/new" || canClinical) &&
                           (link.href !== "/billing/new" || canBilling))
                     ).map((link) => (
                       <Link
@@ -300,6 +304,7 @@ export function DashboardShell({
             canBilling={canBilling}
             canClinical={canClinical}
             canPartTime={canPartTime}
+            canMarketing={canMarketing}
             pendingStaffCount={pendingStaffCount}
             lowStockCount={lowStockCount}
             outstandingCount={outstandingCount}

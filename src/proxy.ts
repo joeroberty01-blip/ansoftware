@@ -54,12 +54,11 @@ const ADMIN_ONLY_PREFIXES = [
   "/api/reports",
   "/expenses",
   "/api/bills",
-  "/marketing",
-  "/api/marketing",
   "/attendance",
-  "/an-group",
-  "/api/an-group",
 ];
+// /marketing, /api/marketing, /an-group and /api/an-group are Admin or
+// Marketing Officer: the profession isn't in the session token, so those
+// pages and route handlers check it themselves (assertMarketingAccess).
 
 // "My own profile" routes: STAFF must be able to reach these even though
 // /staff and /api/staff are otherwise Admin-only. The route handlers behind

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { assertMarketingAccess } from "@/lib/permissions";
 import { generatePostSchema } from "@/lib/validation/marketing";
 
 const PLATFORM_LABELS: Record<string, string> = {
@@ -19,6 +20,9 @@ export async function POST(req: Request) {
       { status: 401 }
     );
   }
+  // Admin or the Marketing Officer.
+  const denied = await assertMarketingAccess(session);
+  if (denied) return denied;
 
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {

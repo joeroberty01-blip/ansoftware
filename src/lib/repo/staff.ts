@@ -290,6 +290,7 @@ const DEPARTMENT_BY_PROFESSION: Record<string, string> = {
   CHW: "Support",
   ADMIN_STAFF: "Admin",
   ACCOUNTANT: "Accountant",
+  MARKETING: "Marketing",
 };
 
 export interface DepartmentCount {

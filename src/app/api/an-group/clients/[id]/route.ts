@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { logAudit } from "@/lib/audit";
-import { badRequest, readJson, requireAnGroupAdmin } from "@/lib/an-group-access";
+import { badRequest, readJson, requireAnGroupAccess } from "@/lib/an-group-access";
 import { anClientSchema } from "@/lib/validation/an-group";
 import { anTenderExists, getAnClientStatus, updateAnClient } from "@/lib/repo/an-group";
 
 // Clients are never deleted: one that leaves is marked Ended.
 export async function PATCH(req: Request, ctx: RouteContext<"/api/an-group/clients/[id]">) {
-  const { session, error } = await requireAnGroupAdmin();
+  const { session, error } = await requireAnGroupAccess();
   if (!session) return error;
   const { id } = await ctx.params;
   const before = await getAnClientStatus(id);

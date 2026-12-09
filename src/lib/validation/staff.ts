@@ -6,7 +6,7 @@ const decimalString = (message: string) =>
     .regex(/^\d+(\.\d{1,2})?$/, message)
     .refine((v) => Number(v) >= 0, message);
 
-export const PROFESSIONS = ["NURSE", "DOCTOR", "CHW", "ADMIN_STAFF", "ACCOUNTANT"] as const;
+export const PROFESSIONS = ["NURSE", "DOCTOR", "CHW", "ADMIN_STAFF", "ACCOUNTANT", "MARKETING"] as const;
 export const EMPLOYMENT_STATUSES = ["ACTIVE", "INACTIVE", "TERMINATED"] as const;
 
 export const createStaffSchema = z.object({

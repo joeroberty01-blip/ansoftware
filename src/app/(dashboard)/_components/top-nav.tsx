@@ -26,12 +26,14 @@ export function TopNav({
   canBilling,
   canClinical,
   canPartTime,
+  canMarketing = false,
   badges,
 }: {
   role: UserRole;
   canBilling: boolean;
   canClinical: boolean;
   canPartTime: boolean;
+  canMarketing?: boolean;
   badges: Record<string, number>;
 }) {
   const pathname = usePathname();
@@ -56,6 +58,7 @@ export function TopNav({
     if (item.area === "billing" && !canBilling) return false;
     if (item.area === "clinical" && !canClinical) return false;
     if (item.partTimeOnly && !canPartTime) return false;
+    if (item.area === "marketing" && !canMarketing) return false;
     return true;
   });
 

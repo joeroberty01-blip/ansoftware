@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { logAudit } from "@/lib/audit";
-import { badRequest, readJson, requireAnGroupAdmin } from "@/lib/an-group-access";
+import { badRequest, readJson, requireAnGroupAccess } from "@/lib/an-group-access";
 import { voidSchema } from "@/lib/validation/an-group";
 import { voidAnEntry } from "@/lib/repo/an-group";
 
 // Entries are never deleted or edited: a wrong one is voided with a reason
 // (it stays on file but no longer counts) and entered again correctly.
 export async function PATCH(req: Request, ctx: RouteContext<"/api/an-group/expenses/[id]">) {
-  const { session, error } = await requireAnGroupAdmin();
+  const { session, error } = await requireAnGroupAccess();
   if (!session) return error;
   const { id } = await ctx.params;
   const parsed = voidSchema.safeParse(await readJson(req));

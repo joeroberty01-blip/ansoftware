@@ -38,6 +38,26 @@ export async function isFinanceHidden(user: { id: string; role: UserRole }): Pro
   return !!(await getStaffByUserId(user.id))?.is_chief_co;
 }
 
+/**
+ * Marketing pages (posts, AI writer, social links) and the AN Group books:
+ * Admins and the Marketing Officer (profession MARKETING).
+ */
+export function canAccessMarketing(role: UserRole, profession: Profession | null | undefined): boolean {
+  return role === "ADMIN" || profession === "MARKETING";
+}
+
+export async function userCanAccessMarketing(user: { id: string; role: UserRole }): Promise<boolean> {
+  if (user.role === "ADMIN") return true;
+  return (await getStaffByUserId(user.id))?.profession === "MARKETING";
+}
+
+/** API guard for marketing and AN Group routes. */
+export async function assertMarketingAccess(user: { id: string; role: UserRole } | null): Promise<NextResponse | null> {
+  if (!user) return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
+  if (await userCanAccessMarketing(user)) return null;
+  return NextResponse.json({ error: "You don't have permission to do this." }, { status: 403 });
+}
+
 /** Admins and the Chief C.O can register new patients and new clinical staff. */
 export async function canAddPatientsAndStaff(user: { id: string; role: UserRole }): Promise<boolean> {
   if (user.role === "ADMIN") return true;

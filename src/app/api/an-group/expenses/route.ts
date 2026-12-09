@@ -1,18 +1,18 @@
 import { NextResponse } from "next/server";
 import { logAudit } from "@/lib/audit";
-import { badRequest, monthParam, readJson, requireAnGroupAdmin } from "@/lib/an-group-access";
+import { badRequest, monthParam, readJson, requireAnGroupAccess } from "@/lib/an-group-access";
 import { anExpenseSchema } from "@/lib/validation/an-group";
 import { anClientExists, anTenderExists, createAnExpense, listAnExpenses } from "@/lib/repo/an-group";
 
 export async function GET(req: Request) {
-  const { session, error } = await requireAnGroupAdmin();
+  const { session, error } = await requireAnGroupAccess();
   if (!session) return error;
   const month = monthParam(req);
   return NextResponse.json({ month, entries: await listAnExpenses(month) });
 }
 
 export async function POST(req: Request) {
-  const { session, error } = await requireAnGroupAdmin();
+  const { session, error } = await requireAnGroupAccess();
   if (!session) return error;
   const parsed = anExpenseSchema.safeParse(await readJson(req));
   if (!parsed.success) return badRequest(parsed.error.issues[0]?.message ?? "Invalid data");

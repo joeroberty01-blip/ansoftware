@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { assertMarketingAccess } from "@/lib/permissions";
 import { socialLinksSchema } from "@/lib/validation/marketing";
 import { getSocialLinks, setSocialLinks } from "@/lib/repo/marketing";
 
@@ -11,6 +12,9 @@ export async function GET() {
       { status: 401 }
     );
   }
+  // Admin or the Marketing Officer.
+  const denied = await assertMarketingAccess(session);
+  if (denied) return denied;
 
   const links = await getSocialLinks();
   return NextResponse.json({ links });
@@ -24,9 +28,9 @@ export async function PUT(req: Request) {
       { status: 401 }
     );
   }
-  if (session.role !== "ADMIN") {
-    return NextResponse.json({ error: "You don't have permission to do this." }, { status: 403 });
-  }
+  // Admin or the Marketing Officer.
+  const denied = await assertMarketingAccess(session);
+  if (denied) return denied;
 
   const body = await req.json();
   const parsed = socialLinksSchema.safeParse(body);

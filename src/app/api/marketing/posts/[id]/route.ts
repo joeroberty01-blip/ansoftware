@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { assertMarketingAccess } from "@/lib/permissions";
 import { updatePostSchema } from "@/lib/validation/marketing";
 import { deletePost, updatePost } from "@/lib/repo/marketing";
 
@@ -14,6 +15,9 @@ export async function PATCH(
       { status: 401 }
     );
   }
+  // Admin or the Marketing Officer.
+  const denied = await assertMarketingAccess(session);
+  if (denied) return denied;
 
   const { id } = await ctx.params;
   const body = await req.json();
@@ -44,6 +48,9 @@ export async function DELETE(
       { status: 401 }
     );
   }
+  // Admin or the Marketing Officer.
+  const denied = await assertMarketingAccess(session);
+  if (denied) return denied;
 
   const { id } = await ctx.params;
   const deleted = await deletePost(id);

@@ -1,19 +1,19 @@
 import { NextResponse } from "next/server";
 import { logAudit } from "@/lib/audit";
-import { badRequest, readJson, requireAnGroupAdmin } from "@/lib/an-group-access";
+import { badRequest, readJson, requireAnGroupAccess } from "@/lib/an-group-access";
 import { tenderSchema } from "@/lib/validation/an-group";
 import { createTender, listTenderPeople, listTenders } from "@/lib/repo/an-tenders";
 import { findUserById } from "@/lib/repo/users";
 
 export async function GET() {
-  const { session, error } = await requireAnGroupAdmin();
+  const { session, error } = await requireAnGroupAccess();
   if (!session) return error;
   const [tenders, people] = await Promise.all([listTenders(), listTenderPeople()]);
   return NextResponse.json({ tenders, people });
 }
 
 export async function POST(req: Request) {
-  const { session, error } = await requireAnGroupAdmin();
+  const { session, error } = await requireAnGroupAccess();
   if (!session) return error;
   const parsed = tenderSchema.safeParse(await readJson(req));
   if (!parsed.success) return badRequest(parsed.error.issues[0]?.message ?? "Invalid data");

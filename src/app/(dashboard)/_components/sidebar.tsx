@@ -31,7 +31,7 @@ export interface NavItem {
   icon: LucideIcon;
   hideForStaff?: boolean;
   /** Clinical = patient care pages; billing = invoices/receipts. */
-  area?: "clinical" | "billing";
+  area?: "clinical" | "billing" | "marketing";
   /** Admin and the Chief C.O only. */
   partTimeOnly?: boolean;
   badgeKey?: "pendingStaff" | "lowStock" | "outstanding" | "newBookings";
@@ -126,14 +126,14 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Marketing Tools",
     href: "/marketing",
     icon: Megaphone,
-    hideForStaff: true,
+    area: "marketing",
     group: "other",
   },
   {
     label: "AN Group",
     href: "/an-group",
     icon: Briefcase,
-    hideForStaff: true,
+    area: "marketing",
     group: "other",
   },
   {
@@ -149,6 +149,7 @@ export function Sidebar({
   canBilling = false,
   canClinical = true,
   canPartTime = false,
+  canMarketing = false,
   pendingStaffCount = 0,
   lowStockCount = 0,
   outstandingCount = 0,
@@ -159,6 +160,7 @@ export function Sidebar({
   canBilling?: boolean;
   canClinical?: boolean;
   canPartTime?: boolean;
+  canMarketing?: boolean;
   pendingStaffCount?: number;
   lowStockCount?: number;
   outstandingCount?: number;
@@ -181,6 +183,7 @@ export function Sidebar({
     if (item.area === "billing" && !canBilling) return false;
     if (item.area === "clinical" && !canClinical) return false;
     if (item.partTimeOnly && !canPartTime) return false;
+    if (item.area === "marketing" && !canMarketing) return false;
     return true;
   });
 
