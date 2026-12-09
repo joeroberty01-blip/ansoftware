@@ -20,6 +20,8 @@ import {
   Repeat,
   UserCheck,
   Briefcase,
+  Lightbulb,
+  UserPlus,
   type LucideIcon,
 } from "@/components/icons";
 import type { UserRole } from "@/lib/types";
@@ -34,14 +36,16 @@ export interface NavItem {
   area?: "clinical" | "billing" | "marketing";
   /** Admin and the Chief C.O only. */
   partTimeOnly?: boolean;
-  badgeKey?: "pendingStaff" | "lowStock" | "outstanding" | "newBookings";
+  /** A clinical page the Marketing Officer may also open (read only). */
+  alsoMarketing?: boolean;
+  badgeKey?: "pendingStaff" | "lowStock" | "outstanding" | "newBookings" | "newStrategies";
   group: "main" | "billing" | "other";
 }
 
 export const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard, group: "main" },
   { label: "Patients", href: "/patients", icon: HeartPulse, area: "clinical", group: "main" },
-  { label: "Home Visits", href: "/home-visits", icon: MapPinned, area: "clinical", group: "main" },
+  { label: "Home Visits", href: "/home-visits", icon: MapPinned, area: "clinical", alsoMarketing: true, group: "main" },
   {
     label: "Part-time Visits",
     href: "/part-time-visits",
@@ -137,6 +141,28 @@ export const NAV_ITEMS: NavItem[] = [
     group: "other",
   },
   {
+    label: "Leads",
+    href: "/marketing/leads",
+    icon: UserPlus,
+    area: "marketing",
+    group: "other",
+  },
+  {
+    label: "Strategy Ideas",
+    href: "/marketing/strategies",
+    icon: Lightbulb,
+    area: "marketing",
+    badgeKey: "newStrategies",
+    group: "other",
+  },
+  {
+    label: "Visit Summary",
+    href: "/marketing/visits",
+    icon: BarChart3,
+    area: "marketing",
+    group: "other",
+  },
+  {
     label: "Settings",
     href: "/settings",
     icon: Settings,
@@ -154,6 +180,7 @@ export function Sidebar({
   lowStockCount = 0,
   outstandingCount = 0,
   newBookingsCount = 0,
+  newStrategiesCount = 0,
   onNavigate,
 }: {
   role: UserRole;
@@ -165,6 +192,7 @@ export function Sidebar({
   lowStockCount?: number;
   outstandingCount?: number;
   newBookingsCount?: number;
+  newStrategiesCount?: number;
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
@@ -176,12 +204,13 @@ export function Sidebar({
     lowStock: lowStockCount,
     outstanding: outstandingCount,
     newBookings: newBookingsCount,
+    newStrategies: newStrategiesCount,
   };
 
   const items = NAV_ITEMS.filter((item) => {
     if (item.hideForStaff && role === "STAFF") return false;
     if (item.area === "billing" && !canBilling) return false;
-    if (item.area === "clinical" && !canClinical) return false;
+    if (item.area === "clinical" && !canClinical && !(item.alsoMarketing && canMarketing)) return false;
     if (item.partTimeOnly && !canPartTime) return false;
     if (item.area === "marketing" && !canMarketing) return false;
     return true;

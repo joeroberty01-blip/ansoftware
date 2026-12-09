@@ -30,21 +30,29 @@ export async function GET(req: NextRequest) {
   const dateParam = req.nextUrl.searchParams.get("date");
   const visitDate = dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : undefined;
 
+  let readOnly = false;
   if (session.role !== "ADMIN") {
+    const ownStaff = await getStaffByUserId(session.id);
+    // The Marketing Officer sees the whole visit list, read only. One
+    // patient's visits (their daily report) stay with the care team.
+    if (ownStaff?.profession === "MARKETING" && !patientId) {
+      readOnly = true;
+      const visits = await listHomeVisits({ status, visitDate });
+      return NextResponse.json({ visits, readOnly });
+    }
     if (patientId) {
       const denied = await assertPatientAccess(session, patientId);
       if (denied) return denied;
     } else {
       // Browsing the general list (no specific patient) — scope to visits
       // this staff member performed themselves.
-      const ownStaff = await getStaffByUserId(session.id);
       if (!ownStaff) return NextResponse.json({ visits: [] });
       staffId = ownStaff.id;
     }
   }
 
   const visits = await listHomeVisits({ patientId, staffId, status, visitDate });
-  return NextResponse.json({ visits });
+  return NextResponse.json({ visits, readOnly });
 }
 
 export async function POST(req: NextRequest) {

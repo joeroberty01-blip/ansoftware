@@ -72,17 +72,20 @@ const dailyHref = (patientId: string, date: string, session?: string | null) =>
 const SESSION_ORDER: Record<string, number> = { MORNING: 0, AFTERNOON: 1, EVENING: 2 };
 
 /** One session slot of a daily report: a link per entry, or a dash. */
-function SessionCell({ entries }: { entries: Visit[] }) {
+function SessionCell({ entries, readOnly = false }: { entries: Visit[]; readOnly?: boolean }) {
   if (entries.length === 0) {
     return <span className="text-zinc-400">—</span>;
   }
+  // The Marketing Officer sees the list only; the report itself (and the
+  // patient's file) stays with the care team.
+  const Tag = readOnly ? "span" : Link;
   return (
     <span className="flex flex-col gap-1">
       {entries.map((v) => (
-        <Link
+        <Tag
           key={v.id}
           href={dailyHref(v.patient_id, dayOf(v.visit_date), v.visit_session)}
-          onClick={(e) => e.stopPropagation()}
+          onClick={(e: React.MouseEvent) => e.stopPropagation()}
           className={`inline-flex w-fit items-center gap-1 rounded-md px-2 py-1 text-xs font-medium ${
             v.status === "COMPLETED"
               ? "bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
@@ -96,7 +99,7 @@ function SessionCell({ entries }: { entries: Visit[] }) {
           {hasVitalsAlert(v) && (
             <span title="Vitals outside normal range" className="h-1.5 w-1.5 rounded-full bg-orange-500" />
           )}
-        </Link>
+        </Tag>
       ))}
     </span>
   );
@@ -109,6 +112,7 @@ export default function HomeVisitsListPage() {
   const [visits, setVisits] = useState<Visit[]>([]);
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(true);
+  const [readOnly, setReadOnly] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -118,6 +122,7 @@ export default function HomeVisitsListPage() {
     const res = await fetch(`/api/home-visits?${params.toString()}`);
     const json = await res.json();
     setVisits(json.visits ?? []);
+    setReadOnly(!!json.readOnly);
     setLoading(false);
   }, [status, staffId]);
 
@@ -158,12 +163,14 @@ export default function HomeVisitsListPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           <ListToolbar filename="home-visits" columns={CSV_COLUMNS} rows={csvRows} />
+          {!readOnly && (
           <Link
             href="/home-visits/new"
             className="rounded-lg bg-brand-blue px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-blue-dark print:hidden"
           >
             Record a New Visit
           </Link>
+          )}
         </div>
       </div>
 
@@ -204,7 +211,12 @@ export default function HomeVisitsListPage() {
                 const filled = DAILY_SESSIONS.filter((s) => sessionState(r.sessions[s]) === "done").length;
                 return (
                   <li key={r.key} className="rounded-lg border border-zinc-200 p-3">
-                    <Link href={dailyHref(r.patientId, r.date)} className="block">
+                    <Link
+                      href={dailyHref(r.patientId, r.date)}
+                      className={`block ${readOnly ? "pointer-events-none" : ""}`}
+                      aria-disabled={readOnly || undefined}
+                      tabIndex={readOnly ? -1 : undefined}
+                    >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <p className="truncate font-semibold text-zinc-900">{first.patient_name}</p>
@@ -224,7 +236,7 @@ export default function HomeVisitsListPage() {
                             {DAILY_SESSION_LABELS[s]}
                           </dt>
                           <dd className="min-w-0 text-right">
-                            <SessionCell entries={r.sessions[s]} />
+                            <SessionCell entries={r.sessions[s]} readOnly={readOnly} />
                           </dd>
                         </div>
                       ))}
@@ -232,7 +244,7 @@ export default function HomeVisitsListPage() {
                         <div className="flex items-start justify-between gap-2">
                           <dt className="pt-1 text-xs font-semibold text-zinc-500">{NO_SESSION_LABEL}</dt>
                           <dd className="min-w-0 text-right">
-                            <SessionCell entries={r.other} />
+                            <SessionCell entries={r.other} readOnly={readOnly} />
                           </dd>
                         </div>
                       )}
@@ -262,7 +274,7 @@ export default function HomeVisitsListPage() {
                   {reports.map((r) => (
                     <tr
                       key={r.key}
-                      onClick={() => router.push(dailyHref(r.patientId, r.date))}
+                      onClick={() => !readOnly && router.push(dailyHref(r.patientId, r.date))}
                       className="cursor-pointer border-b border-zinc-100 align-top last:border-0 hover:bg-zinc-50"
                     >
                       <td className="whitespace-nowrap py-2 pr-4">
@@ -272,12 +284,12 @@ export default function HomeVisitsListPage() {
                       <td className="py-2 pr-4 font-medium text-zinc-900">{r.visits[0].patient_name}</td>
                       {DAILY_SESSIONS.map((s) => (
                         <td key={s} className="py-2 pr-4">
-                          <SessionCell entries={r.sessions[s]} />
+                          <SessionCell entries={r.sessions[s]} readOnly={readOnly} />
                         </td>
                       ))}
                       {showOther && (
                         <td className="py-2 pr-4">
-                          <SessionCell entries={r.other} />
+                          <SessionCell entries={r.other} readOnly={readOnly} />
                         </td>
                       )}
                       <td className="py-2 pr-4 text-zinc-700">{staffNames(r.visits)}</td>

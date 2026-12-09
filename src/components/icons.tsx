@@ -72,6 +72,7 @@ import {
   UserCheck as PhUserCheck,
   UserCircle as PhUserCircle,
   UserPlus as PhUserPlus,
+  Lightbulb as PhLightbulb,
   Users as PhUsers,
   UsersThree as PhUsersThree,
   Wallet as PhWallet,
@@ -175,6 +176,7 @@ export const Upload = make(PhUploadSimple as PhIcon, "Upload");
 export const User = make(PhUser as PhIcon, "User");
 export const UserCheck = make(PhUserCheck as PhIcon, "UserCheck");
 export const UserPlus = make(PhUserPlus as PhIcon, "UserPlus");
+export const Lightbulb = make(PhLightbulb as PhIcon, "Lightbulb");
 export const UserRound = make(PhUserCircle as PhIcon, "UserRound");
 export const Users = make(PhUsers as PhIcon, "Users");
 export const Users2 = make(PhUsersThree as PhIcon, "Users2");

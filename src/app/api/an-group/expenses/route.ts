@@ -8,7 +8,9 @@ export async function GET(req: Request) {
   const { session, error } = await requireAnGroupAccess();
   if (!session) return error;
   const month = monthParam(req);
-  return NextResponse.json({ month, entries: await listAnExpenses(month) });
+  // Admins see every expense; the Marketing Officer only their own.
+  const ownerId = session.role === "ADMIN" ? null : session.id;
+  return NextResponse.json({ month, entries: await listAnExpenses(month, ownerId) });
 }
 
 export async function POST(req: Request) {

@@ -6,20 +6,22 @@ import { LedgerTab } from "./ledger-tab";
 import { OverviewTab } from "./overview-tab";
 import { TendersTab } from "./tenders-tab";
 
+// Overview and Income show company money: Admins only.
 const TABS = [
-  { key: "overview", label: "Overview" },
-  { key: "tenders", label: "Tenders" },
-  { key: "clients", label: "Cleaning Clients" },
-  { key: "income", label: "Income" },
-  { key: "expenses", label: "Expenses" },
+  { key: "overview", label: "Overview", adminOnly: true },
+  { key: "tenders", label: "Tenders", adminOnly: false },
+  { key: "clients", label: "Cleaning Clients", adminOnly: false },
+  { key: "income", label: "Income", adminOnly: true },
+  { key: "expenses", label: "Expenses", adminOnly: false },
 ] as const;
 type TabKey = (typeof TABS)[number]["key"];
 
-export function AnGroupView() {
+export function AnGroupView({ isAdmin }: { isAdmin: boolean }) {
   const router = useRouter();
   const params = useSearchParams();
+  const tabs = TABS.filter((t) => isAdmin || !t.adminOnly);
   const requested = params.get("tab");
-  const tab: TabKey = TABS.some((t) => t.key === requested) ? (requested as TabKey) : "overview";
+  const tab: TabKey = tabs.some((t) => t.key === requested) ? (requested as TabKey) : tabs[0].key;
 
   const openTab = (key: string) => router.replace(`/an-group?tab=${key}`, { scroll: false });
 
@@ -28,13 +30,15 @@ export function AnGroupView() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-zinc-900">AN Group</h1>
         <p className="text-sm text-zinc-500">
-          The cleaning branch of Afya Nyumbani. Its books are kept here, apart from the home-care finance.
+          {isAdmin
+            ? "The cleaning branch of Afya Nyumbani. Its books are kept here, apart from the home-care finance."
+            : "The cleaning branch of Afya Nyumbani: tenders, cleaning clients and the expenses you record."}
         </p>
       </div>
 
       <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0 print:hidden">
         <div role="tablist" aria-label="AN Group sections" className="flex w-max gap-1 rounded-xl bg-zinc-100 p-1">
-          {TABS.map((t) => (
+          {tabs.map((t) => (
             <button
               key={t.key}
               type="button"
@@ -53,9 +57,9 @@ export function AnGroupView() {
 
       {tab === "overview" && <OverviewTab onOpenTab={openTab} />}
       {tab === "tenders" && <TendersTab />}
-      {tab === "clients" && <ClientsTab />}
+      {tab === "clients" && <ClientsTab isAdmin={isAdmin} />}
       {tab === "income" && <LedgerTab key="income" kind="income" />}
-      {tab === "expenses" && <LedgerTab key="expenses" kind="expenses" />}
+      {tab === "expenses" && <LedgerTab key="expenses" kind="expenses" ownOnly={!isAdmin} />}
     </div>
   );
 }

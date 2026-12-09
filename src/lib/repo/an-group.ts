@@ -165,7 +165,8 @@ export async function listAnIncome(month: string): Promise<AnIncomeRow[]> {
   );
 }
 
-export async function listAnExpenses(month: string): Promise<AnExpenseRow[]> {
+/** ownerId set: only the expenses that person recorded. */
+export async function listAnExpenses(month: string, ownerId: string | null = null): Promise<AnExpenseRow[]> {
   return query<AnExpenseRow>(
     `SELECT e.*, c.name AS client_name, t.title AS tender_title,
             v.full_name AS voided_by_name, u.full_name AS created_by_name
@@ -175,8 +176,9 @@ export async function listAnExpenses(month: string): Promise<AnExpenseRow[]> {
        LEFT JOIN users v ON v.id = e.voided_by_id
        LEFT JOIN users u ON u.id = e.created_by_id
       WHERE to_char(e.expense_date, 'YYYY-MM') = $1
+        AND ($2::text IS NULL OR e.created_by_id = $2)
       ORDER BY e.expense_date DESC, e.created_at DESC`,
-    [month]
+    [month, ownerId]
   );
 }
 
@@ -257,6 +259,11 @@ export async function voidAnEntry(
     [id, userId, reason]
   );
   return row?.amount ?? null;
+}
+
+export async function anEntryOwner(table: "an_income" | "an_expenses", id: string): Promise<string | null> {
+  const row = await queryOne<{ created_by_id: string }>(`SELECT created_by_id FROM ${table} WHERE id = $1`, [id]);
+  return row?.created_by_id ?? null;
 }
 
 export async function anTenderExists(id: string): Promise<boolean> {

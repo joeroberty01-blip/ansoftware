@@ -36,7 +36,8 @@ export interface AnClient {
   tender_id: string | null;
   tender_title: string | null;
   notes: string | null;
-  income_total: string;
+  /** null for the Marketing Officer: what clients paid is company money. */
+  income_total: string | null;
   last_payment: string | null;
 }
 
@@ -114,7 +115,7 @@ function toForm(c: AnClient): FormState {
   };
 }
 
-export function ClientsTab() {
+export function ClientsTab({ isAdmin }: { isAdmin: boolean }) {
   const [clients, setClients] = useState<AnClient[] | null>(null);
   const [wonTenders, setWonTenders] = useState<Tender[]>([]);
   const [loadError, setLoadError] = useState(false);
@@ -218,7 +219,7 @@ export function ClientsTab() {
               { key: "billing", label: "Billing" },
               { key: "status", label: "Status" },
               { key: "start_date", label: "Start" },
-              { key: "income_total", label: "Total Received" },
+              ...(isAdmin ? [{ key: "income_total", label: "Total Received" }] : []),
             ]}
             rows={shown}
           />
@@ -229,7 +230,7 @@ export function ClientsTab() {
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <StatCard label="Active clients" value={clients ? String(active.length) : "..."} />
-        <StatCard label="Monthly contracts (active)" value={clients ? money(monthly) : "..."} />
+        {isAdmin && <StatCard label="Monthly contracts (active)" value={clients ? money(monthly) : "..."} />}
         <StatCard
           label="Prospects"
           value={clients ? String((clients ?? []).filter((c) => c.status === "PROSPECT").length) : "..."}
@@ -370,7 +371,7 @@ export function ClientsTab() {
                   <th className="py-2 pr-4">Contact</th>
                   <th className="py-2 pr-4">Services</th>
                   <th className="py-2 pr-4">Rate</th>
-                  <th className="py-2 pr-4">Received so far</th>
+                  {isAdmin && <th className="py-2 pr-4">Received so far</th>}
                   <th className="py-2 pr-4">Status</th>
                   <th className="py-2 print:hidden" />
                 </tr>
@@ -394,10 +395,12 @@ export function ClientsTab() {
                       {money(c.rate)}
                       <p className="text-xs text-zinc-500">{BILLING_LABEL[c.billing]}</p>
                     </td>
-                    <td className="py-2 pr-4 whitespace-nowrap">
-                      {money(c.income_total)}
-                      {c.last_payment && <p className="text-xs text-zinc-500">Last: {fmtDate(c.last_payment)}</p>}
-                    </td>
+                    {isAdmin && (
+                      <td className="py-2 pr-4 whitespace-nowrap">
+                        {money(c.income_total)}
+                        {c.last_payment && <p className="text-xs text-zinc-500">Last: {fmtDate(c.last_payment)}</p>}
+                      </td>
+                    )}
                     <td className="py-2 pr-4 whitespace-nowrap">
                       <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_META[c.status].cls}`}>
                         {STATUS_META[c.status].label}

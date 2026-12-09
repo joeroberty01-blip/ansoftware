@@ -89,7 +89,7 @@ function shiftMonth(month: string, by: number) {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
-export function LedgerTab({ kind }: { kind: Kind }) {
+export function LedgerTab({ kind, ownOnly = false }: { kind: Kind; ownOnly?: boolean }) {
   const copy = COPY[kind];
   const [month, setMonth] = useState(todayIso().slice(0, 7));
   const [entries, setEntries] = useState<Entry[] | null>(null);
@@ -247,7 +247,7 @@ export function LedgerTab({ kind }: { kind: Kind }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-zinc-500">{copy.intro}</p>
+        <p className="text-sm text-zinc-500">{ownOnly ? "The AN Group expenses you recorded. Admins see every expense." : copy.intro}</p>
         <div className="flex flex-wrap items-center gap-2 print:hidden">
           <button type="button" onClick={openForm} className={primaryBtn}>
             {copy.add}

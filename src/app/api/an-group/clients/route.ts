@@ -7,7 +7,12 @@ import { anTenderExists, createAnClient, listAnClients } from "@/lib/repo/an-gro
 export async function GET() {
   const { session, error } = await requireAnGroupAccess();
   if (!session) return error;
-  return NextResponse.json({ clients: await listAnClients() });
+  const clients = await listAnClients();
+  // What each client has paid us is company money: Admins only.
+  if (session.role !== "ADMIN") {
+    return NextResponse.json({ clients: clients.map((c) => ({ ...c, income_total: null, last_payment: null })) });
+  }
+  return NextResponse.json({ clients });
 }
 
 export async function POST(req: Request) {

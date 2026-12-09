@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { getStaffByUserId } from "@/lib/repo/staff";
 import { canAccessBilling, canAccessMarketing } from "@/lib/permissions";
+import { countNewStrategies } from "@/lib/repo/marketing-workspace";
 import { listPendingStaff } from "@/lib/repo/users";
 import { listLowStockItems } from "@/lib/repo/inventory";
 import { countOutstandingInvoices } from "@/lib/repo/invoices";
@@ -33,6 +34,7 @@ export default async function DashboardLayout({
   let lowStockCount = 0;
   let outstandingCount = 0;
   let newBookingsCount = 0;
+  let newStrategiesCount = 0;
 
   if (user.role === "ADMIN") {
     // Badge counts are extras: one failing query must not take the whole
@@ -45,16 +47,18 @@ export default async function DashboardLayout({
         return fallback;
       }
     };
-    const [pendingStaff, lowStock, outstanding, newBookings] = await Promise.all([
+    const [pendingStaff, lowStock, outstanding, newBookings, newStrategies] = await Promise.all([
       safe("listPendingStaff", listPendingStaff, []),
       safe("listLowStockItems", listLowStockItems, []),
       safe("countOutstandingInvoices", countOutstandingInvoices, 0),
       safe("countBookingsNeedingAction", countBookingsNeedingAction, 0),
+      safe("countNewStrategies", countNewStrategies, 0),
     ]);
     pendingStaffCount = pendingStaff.length;
     lowStockCount = lowStock.length;
     outstandingCount = outstanding;
     newBookingsCount = newBookings;
+    newStrategiesCount = newStrategies;
   }
 
   // Staff: the bell counts this nurse's own missed visits.
@@ -112,6 +116,7 @@ export default async function DashboardLayout({
       lowStockCount={lowStockCount}
       outstandingCount={outstandingCount}
       newBookingsCount={newBookingsCount}
+      newStrategiesCount={newStrategiesCount}
       notificationCount={notificationCount}
       attendanceReminder={attendanceReminder}
     >

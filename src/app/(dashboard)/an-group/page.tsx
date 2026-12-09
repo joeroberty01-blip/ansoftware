@@ -11,7 +11,7 @@ export default async function AnGroupPage() {
   if (!(await userCanAccessMarketing(user))) redirect("/dashboard");
   return (
     <Suspense fallback={<div className="p-6 text-sm text-zinc-500">Loading...</div>}>
-      <AnGroupView />
+      <AnGroupView isAdmin={user.role === "ADMIN"} />
     </Suspense>
   );
 }

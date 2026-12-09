@@ -13,6 +13,22 @@ export async function requireAnGroupAccess(): Promise<
   return { session };
 }
 
+/**
+ * Company money in AN Group (income, profit, the overview, every expense):
+ * Admins only. The Marketing Officer sees tenders and clients, and only the
+ * expenses they recorded themselves.
+ */
+export async function requireAnGroupAdmin(): Promise<
+  { session: SessionUser; error?: undefined } | { error: NextResponse; session?: undefined }
+> {
+  const { session, error } = await requireAnGroupAccess();
+  if (!session) return { error };
+  if (session.role !== "ADMIN") {
+    return { error: NextResponse.json({ error: "You don't have permission to do this." }, { status: 403 }) };
+  }
+  return { session };
+}
+
 export async function readJson(req: Request): Promise<unknown> {
   try {
     return await req.json();

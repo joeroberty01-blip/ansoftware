@@ -70,6 +70,7 @@ export function DashboardShell({
   lowStockCount,
   outstandingCount,
   newBookingsCount,
+  newStrategiesCount = 0,
   notificationCount,
   attendanceReminder = null,
   children,
@@ -87,6 +88,7 @@ export function DashboardShell({
   lowStockCount: number;
   outstandingCount: number;
   newBookingsCount: number;
+  newStrategiesCount?: number;
   notificationCount: number;
   attendanceReminder?: { shiftStart: string; lateNow: boolean } | null;
   children: React.ReactNode;
@@ -161,6 +163,7 @@ export function DashboardShell({
               lowStock: lowStockCount,
               outstanding: outstandingCount,
               newBookings: newBookingsCount,
+              newStrategies: newStrategiesCount,
             }}
           />
 
@@ -309,6 +312,7 @@ export function DashboardShell({
             lowStockCount={lowStockCount}
             outstandingCount={outstandingCount}
             newBookingsCount={newBookingsCount}
+            newStrategiesCount={newStrategiesCount}
             onNavigate={() => setSidebarOpen(false)}
           />
 
