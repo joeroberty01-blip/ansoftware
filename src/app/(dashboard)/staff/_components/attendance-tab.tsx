@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ListToolbar } from "../../_components/list-toolbar";
-import { mapsUrl, NEAR_HOME_METERS } from "@/lib/geo";
+import { mapsUrl, NEAR_HOME_METERS, NO_GPS_LABEL } from "@/lib/geo";
 import { clock, type TodayRow } from "./attendance-today";
 
 interface Row extends TodayRow {
@@ -60,11 +60,11 @@ export function AttendanceTab({ staffId, staffName }: { staffId: string; staffNa
     date: r.work_date,
     patient: r.patient_name,
     check_in: clock(r.check_in_at),
-    check_out: r.check_out_at && r.check_out_lat ? clock(r.check_out_at) : "",
+    check_out: r.check_out_at && (r.check_out_lat || r.check_out_no_gps) ? clock(r.check_out_at) : "",
     hours: hours(r.minutes_worked),
     late: r.late_minutes,
-    place: r.check_in_place ?? "",
-    location: `${r.check_in_lat},${r.check_in_lng}`,
+    place: r.check_in_no_gps ? `No GPS: ${NO_GPS_LABEL[r.check_in_no_gps] ?? r.check_in_no_gps}` : r.check_in_place ?? "",
+    location: r.check_in_lat ? `${r.check_in_lat},${r.check_in_lng}` : "",
     accuracy: r.check_in_accuracy_m,
   }));
 
@@ -164,6 +164,12 @@ export function AttendanceTab({ staffId, staffName }: { staffId: string; staffNa
                   </td>
                   <td className="py-2 pr-4">
                     <span className="block">
+                      {r.check_in_no_gps && (
+                        <span className="block text-xs font-semibold text-amber-800">
+                          ⚠ No GPS: {NO_GPS_LABEL[r.check_in_no_gps] ?? r.check_in_no_gps}
+                        </span>
+                      )}
+                      {r.check_in_lat && r.check_in_lng && (
                       <a
                         href={mapsUrl(r.check_in_lat, r.check_in_lng)}
                         target="_blank"
@@ -173,6 +179,7 @@ export function AttendanceTab({ staffId, staffName }: { staffId: string; staffNa
                         Map
                         {r.check_in_accuracy_m ? ` (±${Math.round(Number(r.check_in_accuracy_m))} m)` : ""}
                       </a>
+                      )}
                       <span
                         className={`block max-w-[16rem] text-xs ${
                           r.check_in_distance_m == null
@@ -183,13 +190,13 @@ export function AttendanceTab({ staffId, staffName }: { staffId: string; staffNa
                         }`}
                       >
                         {r.check_in_distance_m != null && (r.check_in_distance_m <= NEAR_HOME_METERS ? "✓ " : "⚠ ")}
-                        {r.check_in_place ?? "Place name not found yet"}
+                        {r.check_in_no_gps ? "" : r.check_in_place ?? "Place name not found yet"}
                       </span>
                     </span>
                   </td>
                   <td className="py-2 pr-4">
                     {r.check_out_at
-                      ? r.check_out_lat
+                      ? r.check_out_lat || r.check_out_no_gps
                         ? clock(r.check_out_at)
                         : "Did not check out"
                       : "On shift"}

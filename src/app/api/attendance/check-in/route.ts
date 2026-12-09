@@ -1,5 +1,6 @@
 import { NextResponse, after } from "next/server";
 import { placeName } from "@/lib/place-name";
+import { NO_GPS_REASONS } from "@/lib/geo";
 import { getCurrentUser } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { assertPatientAccess } from "@/lib/patient-access";
@@ -39,11 +40,15 @@ export async function POST(req: Request) {
   const lng = num(form.get("lng"));
   const accuracy = num(form.get("accuracy"));
   const photo = form.get("photo");
+  // The phone could give no location: the selfie and time are saved, with the reason.
+  const noGpsRaw = form.get("noGps");
+  const noGps = typeof noGpsRaw === "string" && NO_GPS_REASONS.includes(noGpsRaw) ? noGpsRaw : null;
 
   if (typeof patientId !== "string" || !patientId) {
     return NextResponse.json({ error: "Select the patient you've arrived at." }, { status: 400 });
   }
-  if (lat == null || lng == null || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+  const hasGps = lat != null && lng != null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+  if (!hasGps && !noGps) {
     return NextResponse.json(
       { error: "Location (GPS) not found. Turn on location on your phone, then tap \"Get location\"." },
       { status: 400 }
@@ -66,9 +71,10 @@ export async function POST(req: Request) {
     const row = await checkIn({
       staffId: staff.id,
       patientId,
-      lat,
-      lng,
-      accuracyM: accuracy,
+      lat: hasGps ? lat : null,
+      lng: hasGps ? lng : null,
+      accuracyM: hasGps ? accuracy : null,
+      noGps: hasGps ? null : noGps,
       photo: { mime: photo.type, data: Buffer.from(await photo.arrayBuffer()) },
       userAgent: req.headers.get("user-agent"),
     });
@@ -77,10 +83,11 @@ export async function POST(req: Request) {
       action: "ATTENDANCE_CHECK_IN",
       entity: "staff_attendance",
       entityId: row.id,
-      meta: { patientId, distanceM: row.check_in_distance_m, lateMinutes: row.late_minutes },
+      meta: { patientId, distanceM: row.check_in_distance_m, lateMinutes: row.late_minutes, noGps: row.check_in_no_gps },
     }).catch(() => undefined);
     // The place name is looked up after replying, so check-in stays fast.
     after(async () => {
+      if (lat == null || lng == null || !hasGps) return;
       const place = await placeName(lat, lng);
       if (place) await setAttendancePlace(row.id, "in", place).catch(() => undefined);
     });

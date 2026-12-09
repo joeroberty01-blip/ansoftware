@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { NEAR_HOME_METERS } from "@/lib/geo";
+import { NEAR_HOME_METERS, NO_GPS_LABEL } from "@/lib/geo";
 import {
   GeoError,
   geoPermission,
@@ -25,6 +25,7 @@ interface Shift {
   check_in_distance_m: number | null;
   check_out_distance_m: number | null;
   check_in_place?: string | null;
+  check_in_no_gps?: string | null;
   late_minutes: number;
   minutes_worked: number | null;
   patient_home_lat: string | null;
@@ -108,6 +109,27 @@ function GpsHelp({ kind }: { kind: GeoProblem }) {
     }
   };
   if (kind === "unavailable" || kind === "dismissed") return null;
+  if (kind === "blocked" && !inAppBrowser() && !isIphone()) {
+    return (
+      <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+        <p className="font-bold">Your phone is blocking location for Chrome</p>
+        <ol className="mt-2 list-decimal space-y-1 pl-5">
+          <li>
+            Swipe down from the top of the screen and make sure <b>Location</b> (📍) is <b>ON</b>.
+          </li>
+          <li>
+            Open the phone <b>Settings</b> → <b>Apps</b> → <b>Chrome</b> → <b>Permissions</b> → <b>Location</b> →{" "}
+            <b>Allow only while using the app</b>, and turn on <b>Use precise location</b>.
+          </li>
+          <li>
+            If you installed the ERP as an app on your home screen, do the same for that app (Settings → Apps).
+          </li>
+          <li>Go back to the ERP, <b>refresh</b> the page and tap <b>Get location</b>.</li>
+        </ol>
+        <p className="mt-2">Still stuck? Use the &quot;without location&quot; button; the Admin will see why.</p>
+      </div>
+    );
+  }
   return (
     <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
       <p className="font-bold">How to allow location for the ERP</p>
@@ -157,7 +179,22 @@ function GpsHelp({ kind }: { kind: GeoProblem }) {
 }
 
 /** Where the check-in was made, by place name (looked up a moment after checking in). */
-function PlaceBadge({ distance, place }: { distance: number | null; place: string | null | undefined }) {
+function PlaceBadge({
+  distance,
+  place,
+  noGps,
+}: {
+  distance: number | null;
+  place: string | null | undefined;
+  noGps?: string | null;
+}) {
+  if (noGps) {
+    return (
+      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
+        ⚠ Checked in without location ({NO_GPS_LABEL[noGps] ?? noGps})
+      </span>
+    );
+  }
   const near = distance != null && distance <= NEAR_HOME_METERS;
   const cls =
     distance == null ? "bg-zinc-100 text-zinc-700" : near ? "bg-emerald-100 text-emerald-700" : "bg-orange-100 text-orange-800";
@@ -326,14 +363,15 @@ export function AttendanceCard() {
     setError('No internet. Your selfie is kept: tap "Send again" when the network is back.');
   };
 
-  const checkIn = async (taken: { photo: Blob; at: number }) => {
+  /** With noGps, the phone gave no location: the selfie and time are saved with the reason. */
+  const checkIn = async (taken: { photo: Blob; at: number }, noGps?: GeoProblem) => {
     if (!patientId) return;
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
-      let pos = position;
-      if (!pos || !isFresh(pos)) {
+      let pos = noGps ? null : position;
+      if (!noGps && (!pos || !isFresh(pos))) {
         try {
           pos = await getLocation();
         } catch (e) {
@@ -344,13 +382,19 @@ export function AttendanceCard() {
       const stamped = await stampPhoto(taken.photo, [
         stampTime(taken.at),
         patients.find((x) => x.id === patientId)?.full_name ?? "",
-        `${pos.lat.toFixed(5)}, ${pos.lng.toFixed(5)} (±${Math.round(pos.accuracy)} m)`,
+        pos
+          ? `${pos.lat.toFixed(5)}, ${pos.lng.toFixed(5)} (±${Math.round(pos.accuracy)} m)`
+          : `No GPS: ${NO_GPS_LABEL[noGps ?? "unavailable"]}`,
       ]);
       const form = new FormData();
       form.set("patientId", patientId);
-      form.set("lat", String(pos.lat));
-      form.set("lng", String(pos.lng));
-      form.set("accuracy", String(Math.round(pos.accuracy)));
+      if (pos) {
+        form.set("lat", String(pos.lat));
+        form.set("lng", String(pos.lng));
+        form.set("accuracy", String(Math.round(pos.accuracy)));
+      } else {
+        form.set("noGps", noGps ?? "unavailable");
+      }
       form.set("photo", stamped, "selfie.jpg");
       let res: Response;
       try {
@@ -375,7 +419,9 @@ export function AttendanceCard() {
       setSelfieUrl(null);
       setPosition(null);
       setMessage(
-        "You're checked in: selfie, location and time saved. You can now fill in today's report."
+        pos
+          ? "You're checked in: selfie, location and time saved. You can now fill in today's report."
+          : "You're checked in without location: selfie and time saved. You can now fill in today's report."
       );
       await load();
       router.refresh();
@@ -384,18 +430,21 @@ export function AttendanceCard() {
     }
   };
 
-  const checkOut = async () => {
+  /** With noGps, checks out without a location (the phone gave none). */
+  const checkOut = async (noGps?: GeoProblem) => {
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
-      const pos = await getLocation();
+      const pos = noGps ? null : await getLocation();
       let res: Response;
       try {
         res = await fetch("/api/attendance/check-out", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ lat: pos.lat, lng: pos.lng, accuracy: Math.round(pos.accuracy) }),
+          body: JSON.stringify(
+            pos ? { lat: pos.lat, lng: pos.lng, accuracy: Math.round(pos.accuracy) } : { noGps }
+          ),
         });
       } catch {
         reportProblem("network");
@@ -454,7 +503,7 @@ export function AttendanceCard() {
             {open.patient_name ? ` at ${open.patient_name}` : ""}
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
-            <PlaceBadge distance={open.check_in_distance_m} place={open.check_in_place} />
+            <PlaceBadge distance={open.check_in_distance_m} place={open.check_in_place} noGps={open.check_in_no_gps} />
             {open.late_minutes > 0 && (
               <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700">
                 {open.late_minutes} min late
@@ -472,12 +521,21 @@ export function AttendanceCard() {
             )}
             <button
               type="button"
-              onClick={checkOut}
+              onClick={() => checkOut()}
               disabled={busy}
               className="rounded-lg border border-zinc-300 bg-white px-4 py-2.5 text-sm font-semibold text-zinc-800 hover:bg-zinc-50 disabled:opacity-60"
             >
               {locating ? searchingText : busy ? "Saving..." : "Check out"}
             </button>
+            {geoProblem && !busy && (
+              <button
+                type="button"
+                onClick={() => checkOut(geoProblem)}
+                className="rounded-lg border border-amber-400 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-900 hover:bg-amber-100"
+              >
+                Check out without location
+              </button>
+            )}
           </div>
         </div>
       ) : patients.length === 0 ? (
@@ -536,7 +594,23 @@ export function AttendanceCard() {
                     >
                       Retake
                     </button>
+                    {geoProblem && (
+                      <button
+                        type="button"
+                        onClick={() => checkIn(selfie, geoProblem)}
+                        disabled={!patientId}
+                        className="min-h-10 rounded-lg border border-amber-400 bg-amber-50 px-4 text-sm font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                      >
+                        Check in without location
+                      </button>
+                    )}
                   </div>
+                )}
+                {!busy && geoProblem && (
+                  <p className="mt-2 text-xs text-zinc-600">
+                    Location isn&apos;t working on this phone. You can still check in: your selfie and the time are
+                    saved, and the Admin sees that it was without location.
+                  </p>
                 )}
               </div>
             </div>

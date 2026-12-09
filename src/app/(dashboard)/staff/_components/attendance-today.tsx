@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { mapsUrl, NEAR_HOME_METERS } from "@/lib/geo";
+import { mapsUrl, NEAR_HOME_METERS, NO_GPS_LABEL } from "@/lib/geo";
 
 export interface TodayRow {
   id: string;
@@ -10,8 +10,10 @@ export interface TodayRow {
   staff_name: string;
   patient_name: string | null;
   check_in_at: string;
-  check_in_lat: string;
-  check_in_lng: string;
+  check_in_lat: string | null;
+  check_in_lng: string | null;
+  check_in_no_gps: string | null;
+  check_out_no_gps: string | null;
   check_in_accuracy_m: string | null;
   check_in_distance_m: number | null;
   check_in_place: string | null;
@@ -87,7 +89,7 @@ export function TodayCell({ staffId, data }: { staffId: string; data: Attendance
         <span className="text-xs">
           <span className="block font-semibold whitespace-nowrap text-emerald-700">
             {row.check_out_at
-              ? row.check_out_lat
+              ? row.check_out_lat || row.check_out_no_gps
                 ? `${clock(row.check_in_at)} – ${clock(row.check_out_at)}`
                 : `In ${clock(row.check_in_at)}`
               : `In ${clock(row.check_in_at)}`}
@@ -176,11 +178,17 @@ export function AttendanceTodayPanel({
                   )}
                   {" · "}
                   {r.check_out_at
-                    ? r.check_out_lat
+                    ? r.check_out_lat || r.check_out_no_gps
                       ? `out ${clock(r.check_out_at)}`
                       : "did not check out"
                     : "on shift"}
                 </span>
+                {r.check_in_no_gps && (
+                  <span className="block font-semibold text-amber-800">
+                    ⚠ No GPS: {NO_GPS_LABEL[r.check_in_no_gps] ?? r.check_in_no_gps}
+                  </span>
+                )}
+                {r.check_in_lat && r.check_in_lng && (
                 <a
                   href={mapsUrl(r.check_in_lat, r.check_in_lng)}
                   target="_blank"
@@ -190,6 +198,7 @@ export function AttendanceTodayPanel({
                   Location
                   {r.check_in_accuracy_m ? ` (±${Math.round(Number(r.check_in_accuracy_m))} m)` : ""}
                 </a>
+                )}
                 <span
                   className={`block font-semibold ${
                     r.check_in_distance_m == null
@@ -200,7 +209,7 @@ export function AttendanceTodayPanel({
                   }`}
                 >
                   {r.check_in_distance_m != null && (r.check_in_distance_m <= NEAR_HOME_METERS ? "✓ " : "⚠ ")}
-                  {r.check_in_place ?? "Place name not found yet"}
+                  {r.check_in_no_gps ? "" : r.check_in_place ?? "Place name not found yet"}
                 </span>
               </div>
             </li>

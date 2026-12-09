@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ListToolbar } from "../_components/list-toolbar";
-import { mapsUrl } from "@/lib/geo";
+import { NO_GPS_LABEL, mapsUrl } from "@/lib/geo";
 import { WEAK_ACCURACY_M } from "@/lib/locate";
 
 interface Row {
@@ -13,8 +13,10 @@ interface Row {
   patient_name: string | null;
   patient_home_lat: string | null;
   check_in_at: string;
-  check_in_lat: string;
-  check_in_lng: string;
+  check_in_lat: string | null;
+  check_in_lng: string | null;
+  check_in_no_gps: string | null;
+  check_out_no_gps: string | null;
   check_in_accuracy_m: string | null;
   check_in_distance_m: number | null;
   check_in_place: string | null;
@@ -62,7 +64,14 @@ function shiftDay(date: string, days: number) {
  * at the patient's home, orange with ⚠ away from it, grey when the patient's
  * home isn't saved yet.
  */
-function Place({ name, m, near }: { name: string | null; m: number | null; near: number }) {
+function Place({ name, m, near, noGps }: { name: string | null; m: number | null; near: number; noGps?: string | null }) {
+  if (noGps) {
+    return (
+      <span className="inline-block max-w-[16rem] rounded-lg bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
+        ⚠ No GPS: {NO_GPS_LABEL[noGps] ?? noGps}
+      </span>
+    );
+  }
   const cls =
     m == null ? "bg-zinc-100 text-zinc-700" : m <= near ? "bg-emerald-50 text-emerald-800" : "bg-orange-50 text-orange-900";
   const mark = m == null ? "" : m <= near ? "✓ " : "⚠ ";
@@ -296,16 +305,18 @@ export default function AttendancePage() {
                         </td>
                         <td className="py-2 pr-4">
                           <span className="flex flex-col items-start gap-1">
-                            <Place name={r.check_in_place} m={r.check_in_distance_m} near={near} />
-                            <a
-                              href={mapsUrl(r.check_in_lat, r.check_in_lng)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-xs text-brand-blue underline"
-                            >
-                              Map
-                              {r.check_in_accuracy_m ? ` (±${Math.round(Number(r.check_in_accuracy_m))} m)` : ""}
-                            </a>
+                            <Place name={r.check_in_place} m={r.check_in_distance_m} near={near} noGps={r.check_in_no_gps} />
+                            {r.check_in_lat && r.check_in_lng && (
+                              <a
+                                href={mapsUrl(r.check_in_lat, r.check_in_lng)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-xs text-brand-blue underline"
+                              >
+                                Map
+                                {r.check_in_accuracy_m ? ` (±${Math.round(Number(r.check_in_accuracy_m))} m)` : ""}
+                              </a>
+                            )}
                             {Number(r.check_in_accuracy_m ?? 0) > WEAK_ACCURACY_M && (
                               <span className="text-xs font-semibold text-amber-700">
                                 Weak GPS signal
@@ -314,12 +325,12 @@ export default function AttendancePage() {
                           </span>
                         </td>
                         <td className="py-2 pr-4">
-                          {r.check_out_at && !r.check_out_lat ? (
+                          {r.check_out_at && !r.check_out_lat && !r.check_out_no_gps ? (
                             <span className="text-xs font-semibold text-amber-700">Did not check out</span>
                           ) : r.check_out_at ? (
                             <span className="flex flex-col items-start gap-1">
                               {time(r.check_out_at)}
-                              <Place name={r.check_out_place} m={r.check_out_distance_m} near={near} />
+                              <Place name={r.check_out_place} m={r.check_out_distance_m} near={near} noGps={r.check_out_no_gps} />
                             </span>
                           ) : (
                             <span className="text-xs font-semibold text-emerald-700">Still on shift</span>
@@ -343,6 +354,7 @@ export default function AttendancePage() {
                         </td>
                         <td className="py-2 pr-4">
                           {r.patient_id &&
+                            r.check_in_lat &&
                             (!r.patient_home_lat ||
                               (r.check_in_distance_m != null && r.check_in_distance_m > near)) && (
                               <button

@@ -15,7 +15,7 @@ export async function POST(_req: Request, ctx: RouteContext<"/api/attendance/[id
   const { id } = await ctx.params;
   const result = await setPatientHomeFromAttendance(id, session.id);
   if (!result) {
-    return NextResponse.json({ error: "This check-in has no patient." }, { status: 404 });
+    return NextResponse.json({ error: "This check-in has no patient or no GPS location." }, { status: 404 });
   }
   await logAudit({
     userId: session.id,

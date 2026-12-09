@@ -38,11 +38,13 @@ export interface AttendanceRow {
   patient_id: string | null;
   work_date: string;
   check_in_at: string;
-  check_in_lat: string;
-  check_in_lng: string;
+  check_in_lat: string | null;
+  check_in_lng: string | null;
   check_in_accuracy_m: string | null;
   check_in_distance_m: number | null;
   check_in_place: string | null;
+  /** Saved without GPS: why the phone gave no location (see NO_GPS_LABEL). */
+  check_in_no_gps: string | null;
   late_minutes: number;
   check_out_at: string | null;
   check_out_lat: string | null;
@@ -50,6 +52,7 @@ export interface AttendanceRow {
   check_out_accuracy_m: string | null;
   check_out_distance_m: number | null;
   check_out_place: string | null;
+  check_out_no_gps: string | null;
 }
 
 export interface AttendanceWithNames extends AttendanceRow {
@@ -70,7 +73,7 @@ const SELECT_WITH_NAMES = `
   p.home_lat AS patient_home_lat,
   p.home_lng AS patient_home_lng,
   EXISTS (SELECT 1 FROM staff_attendance_photos ph WHERE ph.attendance_id = a.id) AS has_photo,
-  CASE WHEN a.check_out_at IS NULL OR a.check_out_lat IS NULL THEN NULL
+  CASE WHEN a.check_out_at IS NULL OR (a.check_out_lat IS NULL AND a.check_out_no_gps IS NULL) THEN NULL
        ELSE ROUND(EXTRACT(EPOCH FROM a.check_out_at - a.check_in_at) / 60)::int END AS minutes_worked
 `;
 
@@ -158,9 +161,11 @@ export class AttendanceError extends Error {
 export async function checkIn(input: {
   staffId: string;
   patientId: string;
-  lat: number;
-  lng: number;
+  /** Null with noGps: the phone gave no location; the selfie still proves the visit. */
+  lat: number | null;
+  lng: number | null;
   accuracyM: number | null;
+  noGps?: string | null;
   photo: { mime: string; data: Buffer };
   userAgent: string | null;
 }): Promise<AttendanceRow> {
@@ -191,7 +196,7 @@ export async function checkIn(input: {
     );
     const h = home.rows[0];
     const distance =
-      h?.home_lat != null && h?.home_lng != null
+      h?.home_lat != null && h?.home_lng != null && input.lat != null && input.lng != null
         ? distanceMeters({ lat: input.lat, lng: input.lng }, { lat: Number(h.home_lat), lng: Number(h.home_lng) })
         : null;
 
@@ -212,8 +217,8 @@ export async function checkIn(input: {
     const inserted = await client.query<AttendanceRow>(
       `INSERT INTO staff_attendance
          (staff_id, patient_id, work_date, check_in_lat, check_in_lng, check_in_accuracy_m,
-          check_in_distance_m, late_minutes, user_agent)
-       VALUES ($1, $2, ${EAT_TODAY}, $3, $4, $5, $6, $7, $8)
+          check_in_distance_m, late_minutes, user_agent, check_in_no_gps)
+       VALUES ($1, $2, ${EAT_TODAY}, $3, $4, $5, $6, $7, $8, $9)
        RETURNING *`,
       [
         input.staffId,
@@ -224,6 +229,7 @@ export async function checkIn(input: {
         distance,
         late.rows[0]?.late ?? 0,
         input.userAgent,
+        input.lat == null ? input.noGps ?? "unavailable" : null,
       ]
     );
     const row = inserted.rows[0];
@@ -237,14 +243,15 @@ export async function checkIn(input: {
 
 export async function checkOut(input: {
   staffId: string;
-  lat: number;
-  lng: number;
+  lat: number | null;
+  lng: number | null;
   accuracyM: number | null;
+  noGps?: string | null;
 }): Promise<AttendanceRow> {
   const open = await getOpenAttendance(input.staffId);
   if (!open) throw new AttendanceError("You haven't checked in yet.", 409);
   const distance =
-    open.patient_home_lat != null && open.patient_home_lng != null
+    open.patient_home_lat != null && open.patient_home_lng != null && input.lat != null && input.lng != null
       ? distanceMeters(
           { lat: input.lat, lng: input.lng },
           { lat: Number(open.patient_home_lat), lng: Number(open.patient_home_lng) }
@@ -253,10 +260,10 @@ export async function checkOut(input: {
   const row = await queryOne<AttendanceRow>(
     `UPDATE staff_attendance
      SET check_out_at = now(), check_out_lat = $2, check_out_lng = $3,
-         check_out_accuracy_m = $4, check_out_distance_m = $5
+         check_out_accuracy_m = $4, check_out_distance_m = $5, check_out_no_gps = $6
      WHERE id = $1 AND check_out_at IS NULL
      RETURNING *`,
-    [open.id, input.lat, input.lng, input.accuracyM, distance]
+    [open.id, input.lat, input.lng, input.accuracyM, distance, input.lat == null ? input.noGps ?? "unavailable" : null]
   );
   if (!row) throw new AttendanceError("This shift is already closed.", 409);
   return row;
@@ -327,12 +334,12 @@ export async function getMonthlySummary(
             COUNT(DISTINCT a.work_date)::text AS days,
             COUNT(a.id)::text AS shifts,
             COALESCE(SUM(EXTRACT(EPOCH FROM a.check_out_at - a.check_in_at) / 60)
-                     FILTER (WHERE a.check_out_lat IS NOT NULL), 0)::int::text AS minutes_worked,
+                     FILTER (WHERE a.check_out_lat IS NOT NULL OR a.check_out_no_gps IS NOT NULL), 0)::int::text AS minutes_worked,
             COUNT(*) FILTER (WHERE a.late_minutes > 0)::text AS late_days,
             COALESCE(SUM(a.late_minutes), 0)::text AS late_minutes,
             COUNT(*) FILTER (WHERE a.check_in_distance_m > $3)::text AS away_check_ins,
             COUNT(*) FILTER (WHERE a.check_in_distance_m IS NULL)::text AS no_home_check_ins,
-            COUNT(*) FILTER (WHERE a.check_out_at IS NULL OR a.check_out_lat IS NULL)::text AS open_shifts
+            COUNT(*) FILTER (WHERE a.check_out_at IS NULL OR (a.check_out_lat IS NULL AND a.check_out_no_gps IS NULL))::text AS open_shifts
      FROM staff_attendance a
      JOIN staff s ON s.id = a.staff_id
      JOIN users u ON u.id = s.user_id
@@ -366,12 +373,13 @@ export async function setPatientHomeFromAttendance(
   userId: string
 ): Promise<{ patientId: string } | null> {
   return withTransaction(async (client) => {
-    const a = await client.query<{ patient_id: string | null; check_in_lat: string; check_in_lng: string }>(
+    const a = await client.query<{ patient_id: string | null; check_in_lat: string | null; check_in_lng: string | null }>(
       `SELECT patient_id, check_in_lat, check_in_lng FROM staff_attendance WHERE id = $1`,
       [attendanceId]
     );
     const row = a.rows[0];
-    if (!row?.patient_id) return null;
+    // A check-in saved without GPS has no point to use as the home.
+    if (!row?.patient_id || row.check_in_lat == null || row.check_in_lng == null) return null;
     await client.query(
       `UPDATE patients SET home_lat = $2, home_lng = $3, home_location_set_at = now(),
               home_location_set_by = $4, updated_at = now()
@@ -381,16 +389,17 @@ export async function setPatientHomeFromAttendance(
     const home = { lat: Number(row.check_in_lat), lng: Number(row.check_in_lng) };
     const others = await client.query<{
       id: string;
-      check_in_lat: string;
-      check_in_lng: string;
+      check_in_lat: string | null;
+      check_in_lng: string | null;
       check_out_lat: string | null;
       check_out_lng: string | null;
     }>(
       `SELECT id, check_in_lat, check_in_lng, check_out_lat, check_out_lng
-       FROM staff_attendance WHERE patient_id = $1 AND check_in_distance_m IS NULL`,
+       FROM staff_attendance WHERE patient_id = $1 AND check_in_distance_m IS NULL AND check_in_lat IS NOT NULL`,
       [row.patient_id]
     );
     for (const o of others.rows) {
+      if (o.check_in_lat == null || o.check_in_lng == null) continue;
       const din = distanceMeters({ lat: Number(o.check_in_lat), lng: Number(o.check_in_lng) }, home);
       const dout =
         o.check_out_lat != null && o.check_out_lng != null

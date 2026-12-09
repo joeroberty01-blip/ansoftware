@@ -13,7 +13,12 @@ export interface GeoReading {
   at: number;
 }
 
-export type GeoProblem = "denied" | "dismissed" | "unavailable" | "unsupported";
+/**
+ * denied: the browser blocks location for the ERP site.
+ * blocked: the site is allowed, but the phone blocks location for Chrome
+ *   itself (Android app permission) or the phone's Location is off.
+ */
+export type GeoProblem = "denied" | "blocked" | "dismissed" | "unavailable" | "unsupported";
 
 export class GeoError extends Error {
   constructor(
@@ -28,6 +33,8 @@ export const GEO_MESSAGES: Record<GeoProblem, string> = {
   unsupported: "This browser has no GPS. Open the ERP in Google Chrome.",
   denied:
     "Your phone is blocking location for the ERP. Turning on the phone's Location is not enough: follow the steps below.",
+  blocked:
+    "The ERP is allowed, but your phone is blocking location for the browser, or the phone's Location is off. Follow the steps below.",
   dismissed: 'The location question was closed. Tap again and choose "Allow".',
   unavailable:
     "The phone couldn't get your location. Make sure Location is on, go outside or near a window, then tap again.",
@@ -94,7 +101,7 @@ export async function locate(onReading?: (best: GeoReading) => void): Promise<Ge
     const refused = async () => {
       // Refused for good, or just closed without choosing?
       const now = await geoPermission();
-      fail(now === "prompt" ? "dismissed" : "denied");
+      fail(now === "prompt" ? "dismissed" : now === "granted" ? "blocked" : "denied");
     };
 
     const onPosition = (p: GeolocationPosition) => {

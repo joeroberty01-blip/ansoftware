@@ -7,6 +7,7 @@ import { getStaffByUserId } from "@/lib/repo/staff";
 const schema = z.object({
   kind: z.enum([
     "denied",
+    "blocked",
     "dismissed",
     "unavailable",
     "unsupported",

@@ -26,6 +26,16 @@ export function formatDistance(m: number | null | undefined): string {
   return m < 1000 ? `${m} m` : `${(m / 1000).toFixed(m < 10000 ? 1 : 0)} km`;
 }
 
+/** Why a check-in or check-out was saved without GPS (see GeoProblem in locate.ts). */
+export const NO_GPS_LABEL: Record<string, string> = {
+  denied: "location blocked for the ERP",
+  blocked: "phone blocked location",
+  dismissed: "location not allowed",
+  unavailable: "no GPS signal",
+  unsupported: "browser without GPS",
+};
+export const NO_GPS_REASONS = Object.keys(NO_GPS_LABEL);
+
 export function mapsUrl(lat: number | string, lng: number | string): string {
   return `https://www.google.com/maps?q=${lat},${lng}`;
 }
