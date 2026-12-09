@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { NEAR_HOME_METERS, formatDistance } from "@/lib/geo";
+import { NEAR_HOME_METERS } from "@/lib/geo";
 import {
   GeoError,
   geoPermission,
@@ -24,6 +24,7 @@ interface Shift {
   check_out_at: string | null;
   check_in_distance_m: number | null;
   check_out_distance_m: number | null;
+  check_in_place?: string | null;
   late_minutes: number;
   minutes_worked: number | null;
   patient_home_lat: string | null;
@@ -155,22 +156,15 @@ function GpsHelp({ kind }: { kind: GeoProblem }) {
   );
 }
 
-function DistanceBadge({ distance, hasHome }: { distance: number | null; hasHome: boolean }) {
-  if (distance == null) {
-    return (
-      <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-semibold text-zinc-600">
-        {hasHome ? "Distance unknown" : "Patient's home not set yet"}
-      </span>
-    );
-  }
-  const near = distance <= NEAR_HOME_METERS;
+/** Where the check-in was made, by place name (looked up a moment after checking in). */
+function PlaceBadge({ distance, place }: { distance: number | null; place: string | null | undefined }) {
+  const near = distance != null && distance <= NEAR_HOME_METERS;
+  const cls =
+    distance == null ? "bg-zinc-100 text-zinc-700" : near ? "bg-emerald-100 text-emerald-700" : "bg-orange-100 text-orange-800";
   return (
-    <span
-      className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-        near ? "bg-emerald-100 text-emerald-700" : "bg-orange-100 text-orange-800"
-      }`}
-    >
-      {near ? "✓" : "⚠"} {formatDistance(distance)} {near ? "from the patient's home" : "away from the patient's home"}
+    <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${cls}`}>
+      {distance == null ? "" : near ? "✓ " : "⚠ "}
+      {place ?? "Location saved"}
     </span>
   );
 }
@@ -460,7 +454,7 @@ export function AttendanceCard() {
             {open.patient_name ? ` at ${open.patient_name}` : ""}
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
-            <DistanceBadge distance={open.check_in_distance_m} hasHome={!!open.patient_home_lat} />
+            <PlaceBadge distance={open.check_in_distance_m} place={open.check_in_place} />
             {open.late_minutes > 0 && (
               <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-700">
                 {open.late_minutes} min late

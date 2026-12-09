@@ -1,4 +1,4 @@
-import { query, queryOne } from "../db";
+import { query, queryOne, withTransaction } from "../db";
 
 /*
  * The Marketing Officer's workspace: strategy recommendations for the Admins,
@@ -37,6 +37,7 @@ export const LEAD_SOURCES = [
   "OTHER",
 ] as const;
 export const LEAD_STATUSES = ["NEW", "CONTACTED", "INTERESTED", "CONVERTED", "NOT_INTERESTED"] as const;
+export const FOLLOW_UP_METHODS = ["CALL", "WHATSAPP", "SMS", "VISIT", "MEETING", "EMAIL", "OTHER"] as const;
 
 // ---------------- Strategies ----------------
 
@@ -180,6 +181,12 @@ export interface LeadRow {
   created_by_name: string;
   created_at: string;
   updated_at: string;
+  converted_at: string | null;
+  converted_patient_id: string | null;
+  converted_patient_label: string | null;
+  converted_an_client_id: string | null;
+  converted_an_client_name: string | null;
+  follow_up_count: number;
 }
 
 export interface LeadInput {
@@ -212,16 +219,33 @@ const LEAD_COLUMNS: [keyof LeadInput, string][] = [
   ["notes", "notes"],
 ];
 
-/** Open leads first, by nearest follow-up; closed ones after, newest first. */
-export async function listLeads(): Promise<LeadRow[]> {
+const LEAD_SELECT = `
+  SELECT l.*, u.full_name AS created_by_name,
+         p.patient_number || ' · ' || p.full_name AS converted_patient_label,
+         c.name AS converted_an_client_name,
+         (SELECT COUNT(*)::int FROM marketing_lead_followups f WHERE f.lead_id = l.id) AS follow_up_count
+    FROM marketing_leads l
+    JOIN users u ON u.id = l.created_by_id
+    LEFT JOIN patients p ON p.id = l.converted_patient_id
+    LEFT JOIN an_clients c ON c.id = l.converted_an_client_id`;
+
+/**
+ * Open leads first, by nearest follow-up; closed ones after, newest first.
+ * With a business, only that business's leads plus those for both.
+ */
+export async function listLeads(business: "AFYA_NYUMBANI" | "AN_GROUP" | null = null): Promise<LeadRow[]> {
   return query<LeadRow>(
-    `SELECT l.*, u.full_name AS created_by_name
-       FROM marketing_leads l
-       JOIN users u ON u.id = l.created_by_id
+    `${LEAD_SELECT}
+      WHERE ($1::text IS NULL OR l.business IN ($1, 'BOTH'))
       ORDER BY (l.status IN ('CONVERTED', 'NOT_INTERESTED')),
                l.next_follow_up ASC NULLS LAST,
-               l.updated_at DESC`
+               l.updated_at DESC`,
+    [business]
   );
+}
+
+export async function getLead(id: string): Promise<LeadRow | null> {
+  return queryOne<LeadRow>(`${LEAD_SELECT} WHERE l.id = $1`, [id]);
 }
 
 export async function getLeadStatus(id: string): Promise<LeadRow["status"] | null> {
@@ -247,6 +271,131 @@ export async function updateLead(id: string, input: LeadInput): Promise<boolean>
     [id, ...LEAD_COLUMNS.map(([k]) => input[k])]
   );
   return rows.length === 1;
+}
+
+// ---------------- Follow-up log and conversion ----------------
+
+export interface FollowUpRow {
+  id: string;
+  contacted_on: string;
+  method: (typeof FOLLOW_UP_METHODS)[number];
+  outcome: string;
+  status_after: LeadRow["status"] | null;
+  next_follow_up: string | null;
+  created_by_name: string;
+  created_at: string;
+}
+
+export async function listLeadFollowUps(leadId: string): Promise<FollowUpRow[]> {
+  return query<FollowUpRow>(
+    `SELECT f.id, f.contacted_on, f.method, f.outcome, f.status_after, f.next_follow_up,
+            u.full_name AS created_by_name, f.created_at
+       FROM marketing_lead_followups f
+       JOIN users u ON u.id = f.created_by_id
+      WHERE f.lead_id = $1
+      ORDER BY f.contacted_on DESC, f.created_at DESC`,
+    [leadId]
+  );
+}
+
+export interface FollowUpInput {
+  contactedOn: string;
+  method: FollowUpRow["method"];
+  outcome: string;
+  status: "NEW" | "CONTACTED" | "INTERESTED" | "NOT_INTERESTED" | null;
+  nextFollowUp: string | null;
+}
+
+/**
+ * Records one contact with a lead and moves the lead along: last contact,
+ * next follow-up, and status (a New lead becomes Contacted by default).
+ */
+export async function addLeadFollowUp(leadId: string, input: FollowUpInput, userId: string): Promise<string> {
+  return withTransaction(async (c) => {
+    const lead = await c.query<{ status: string }>(`SELECT status FROM marketing_leads WHERE id = $1 FOR UPDATE`, [leadId]);
+    const current = lead.rows[0]?.status;
+    if (!current) throw new Error("Lead not found");
+    const next = current === "CONVERTED" ? "CONVERTED" : input.status ?? (current === "NEW" ? "CONTACTED" : current);
+    const ins = await c.query<{ id: string }>(
+      `INSERT INTO marketing_lead_followups (lead_id, contacted_on, method, outcome, status_after, next_follow_up, created_by_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+      [leadId, input.contactedOn, input.method, input.outcome, next, input.nextFollowUp, userId]
+    );
+    await c.query(
+      `UPDATE marketing_leads
+          SET last_contact = GREATEST(COALESCE(last_contact, $2::date), $2::date),
+              next_follow_up = $3, status = $4, updated_at = now()
+        WHERE id = $1`,
+      [leadId, input.contactedOn, input.nextFollowUp, next]
+    );
+    return ins.rows[0].id;
+  });
+}
+
+/** Marks the lead as the given patient: it "became a client" of home care. */
+export async function convertLeadToPatient(leadId: string, patientId: string): Promise<boolean> {
+  const rows = await query(
+    `UPDATE marketing_leads
+        SET status = 'CONVERTED', converted_patient_id = $2, converted_at = COALESCE(converted_at, now()),
+            next_follow_up = NULL, updated_at = now()
+      WHERE id = $1 AND EXISTS (SELECT 1 FROM patients WHERE id = $2) RETURNING id`,
+    [leadId, patientId]
+  );
+  return rows.length === 1;
+}
+
+/** Marks the lead as an existing AN Group client. */
+export async function convertLeadToAnClient(leadId: string, anClientId: string): Promise<boolean> {
+  const rows = await query(
+    `UPDATE marketing_leads
+        SET status = 'CONVERTED', converted_an_client_id = $2, converted_at = COALESCE(converted_at, now()),
+            next_follow_up = NULL, updated_at = now()
+      WHERE id = $1 AND EXISTS (SELECT 1 FROM an_clients WHERE id = $2) RETURNING id`,
+    [leadId, anClientId]
+  );
+  return rows.length === 1;
+}
+
+/** Adds the lead to AN Group's cleaning clients and links them, in one go. */
+export async function createAnClientFromLead(
+  leadId: string,
+  clientType: "HOME" | "OFFICE" | "COMPANY" | "INSTITUTION" | "OTHER",
+  userId: string
+): Promise<string | null> {
+  return withTransaction(async (c) => {
+    const r = await c.query<LeadRow>(`SELECT * FROM marketing_leads WHERE id = $1 FOR UPDATE`, [leadId]);
+    const l = r.rows[0];
+    if (!l) return null;
+    const org = l.organization?.trim();
+    const ins = await c.query<{ id: string }>(
+      `INSERT INTO an_clients (name, client_type, contact_person, phone, email, location, services, status, notes, created_by_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'ACTIVE', $8, $9) RETURNING id`,
+      [org || l.name, clientType, org ? l.name : null, l.phone, l.email, l.location, l.interest, "Added from a follow-up lead.", userId]
+    );
+    const id = ins.rows[0].id;
+    await c.query(
+      `UPDATE marketing_leads
+          SET status = 'CONVERTED', converted_an_client_id = $2, converted_at = COALESCE(converted_at, now()),
+              next_follow_up = NULL, updated_at = now()
+        WHERE id = $1`,
+      [leadId, id]
+    );
+    return id;
+  });
+}
+
+/** Patients and AN Group clients a lead can be linked to (names only). */
+export async function listLeadLinkOptions(): Promise<{
+  patients: { id: string; label: string }[];
+  anClients: { id: string; label: string }[];
+}> {
+  const [patients, anClients] = await Promise.all([
+    query<{ id: string; label: string }>(
+      `SELECT id, patient_number || ' · ' || full_name AS label FROM patients ORDER BY created_at DESC`
+    ),
+    query<{ id: string; label: string }>(`SELECT id, name AS label FROM an_clients ORDER BY name`),
+  ]);
+  return { patients, anClients };
 }
 
 // ---------------- Visit summary (no patient details) ----------------

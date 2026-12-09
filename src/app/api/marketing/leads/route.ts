@@ -4,10 +4,13 @@ import { badRequest, readBody, requireMarketing } from "@/lib/marketing-access";
 import { leadSchema } from "@/lib/validation/marketing-workspace";
 import { createLead, listLeads } from "@/lib/repo/marketing-workspace";
 
-export async function GET() {
+// ?business=AFYA_NYUMBANI (home care) or AN_GROUP: that business's leads plus those for both.
+export async function GET(req: Request) {
   const { session, error } = await requireMarketing();
   if (!session) return error;
-  return NextResponse.json({ leads: await listLeads() });
+  const b = new URL(req.url).searchParams.get("business");
+  const business = b === "AFYA_NYUMBANI" || b === "AN_GROUP" ? b : null;
+  return NextResponse.json({ leads: await listLeads(business) });
 }
 
 export async function POST(req: Request) {

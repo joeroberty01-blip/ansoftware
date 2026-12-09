@@ -22,6 +22,7 @@ import {
   Briefcase,
   Lightbulb,
   UserPlus,
+  Phone,
   type LucideIcon,
 } from "@/components/icons";
 import type { UserRole } from "@/lib/types";
@@ -46,6 +47,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard, group: "main" },
   { label: "Patients", href: "/patients", icon: HeartPulse, area: "clinical", group: "main" },
   { label: "Home Visits", href: "/home-visits", icon: MapPinned, area: "clinical", alsoMarketing: true, group: "main" },
+  { label: "Client Follow-ups", href: "/follow-ups", icon: Phone, area: "marketing", group: "main" },
   {
     label: "Part-time Visits",
     href: "/part-time-visits",
@@ -141,7 +143,7 @@ export const NAV_ITEMS: NavItem[] = [
     group: "other",
   },
   {
-    label: "Leads",
+    label: "All Leads",
     href: "/marketing/leads",
     icon: UserPlus,
     area: "marketing",

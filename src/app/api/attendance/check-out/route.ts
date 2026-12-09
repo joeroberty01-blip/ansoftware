@@ -1,9 +1,10 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
+import { placeName } from "@/lib/place-name";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { getStaffByUserId } from "@/lib/repo/staff";
-import { AttendanceError, checkOut } from "@/lib/repo/attendance";
+import { AttendanceError, checkOut, setAttendancePlace } from "@/lib/repo/attendance";
 
 const schema = z.object({
   lat: z.number().min(-90).max(90),
@@ -42,6 +43,11 @@ export async function POST(req: Request) {
       entityId: row.id,
       meta: { distanceM: row.check_out_distance_m },
     }).catch(() => undefined);
+    const { lat, lng } = parsed.data;
+    after(async () => {
+      const place = await placeName(lat, lng);
+      if (place) await setAttendancePlace(row.id, "out", place).catch(() => undefined);
+    });
     return NextResponse.json({ attendance: row });
   } catch (err) {
     if (err instanceof AttendanceError) {

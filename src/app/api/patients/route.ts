@@ -6,6 +6,7 @@ import { logAudit } from "@/lib/audit";
 import { createPatientSchema } from "@/lib/validation/patients";
 import { createPatient, listPatients } from "@/lib/repo/patients";
 import { getStaffByUserId } from "@/lib/repo/staff";
+import { convertLeadToPatient, getLeadStatus } from "@/lib/repo/marketing-workspace";
 
 export async function GET(req: NextRequest) {
   const session = await getCurrentUser();
@@ -95,5 +96,20 @@ export async function POST(req: NextRequest) {
   });
 
   await logAudit({ userId: session.id, action: "PATIENT_CREATED", entity: "patient", entityId: patient.id });
+
+  // Registered from a follow-up lead: mark that lead as having become this patient.
+  const leadId = typeof body?.leadId === "string" ? body.leadId : null;
+  if (leadId) {
+    const status = await getLeadStatus(leadId).catch(() => null);
+    if (status && status !== "CONVERTED" && (await convertLeadToPatient(leadId, patient.id).catch(() => false))) {
+      await logAudit({
+        userId: session.id,
+        action: "MARKETING_LEAD_CONVERTED",
+        entity: "marketing_lead",
+        entityId: leadId,
+        meta: { patientId: patient.id },
+      }).catch(() => undefined);
+    }
+  }
   return NextResponse.json({ patient }, { status: 201 });
 }

@@ -1,9 +1,10 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
+import { placeName } from "@/lib/place-name";
 import { getCurrentUser } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { assertPatientAccess } from "@/lib/patient-access";
 import { getStaffByUserId } from "@/lib/repo/staff";
-import { AttendanceError, checkIn } from "@/lib/repo/attendance";
+import { AttendanceError, checkIn, setAttendancePlace } from "@/lib/repo/attendance";
 
 export const runtime = "nodejs";
 
@@ -78,6 +79,11 @@ export async function POST(req: Request) {
       entityId: row.id,
       meta: { patientId, distanceM: row.check_in_distance_m, lateMinutes: row.late_minutes },
     }).catch(() => undefined);
+    // The place name is looked up after replying, so check-in stays fast.
+    after(async () => {
+      const place = await placeName(lat, lng);
+      if (place) await setAttendancePlace(row.id, "in", place).catch(() => undefined);
+    });
     return NextResponse.json({ attendance: row }, { status: 201 });
   } catch (err) {
     if (err instanceof AttendanceError) {

@@ -2,7 +2,15 @@ import { NextResponse } from "next/server";
 import { logAudit } from "@/lib/audit";
 import { badRequest, readBody, requireMarketing } from "@/lib/marketing-access";
 import { leadSchema } from "@/lib/validation/marketing-workspace";
-import { getLeadStatus, updateLead } from "@/lib/repo/marketing-workspace";
+import { getLead, getLeadStatus, updateLead } from "@/lib/repo/marketing-workspace";
+
+export async function GET(_req: Request, ctx: RouteContext<"/api/marketing/leads/[id]">) {
+  const { session, error } = await requireMarketing();
+  if (!session) return error;
+  const lead = await getLead((await ctx.params).id);
+  if (!lead) return NextResponse.json({ error: "Lead not found." }, { status: 404 });
+  return NextResponse.json({ lead });
+}
 
 // Leads are never deleted: one that goes nowhere is marked Not interested.
 export async function PATCH(req: Request, ctx: RouteContext<"/api/marketing/leads/[id]">) {

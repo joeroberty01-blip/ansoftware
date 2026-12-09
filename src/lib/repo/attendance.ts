@@ -42,12 +42,14 @@ export interface AttendanceRow {
   check_in_lng: string;
   check_in_accuracy_m: string | null;
   check_in_distance_m: number | null;
+  check_in_place: string | null;
   late_minutes: number;
   check_out_at: string | null;
   check_out_lat: string | null;
   check_out_lng: string | null;
   check_out_accuracy_m: string | null;
   check_out_distance_m: number | null;
+  check_out_place: string | null;
 }
 
 export interface AttendanceWithNames extends AttendanceRow {
@@ -449,4 +451,14 @@ export async function getAttendanceReminder(staff: {
     shiftStart,
     lateNow: (row?.now_hm ?? "00:00") > shiftStart,
   };
+}
+
+/** Saves the place name looked up for a check-in or check-out GPS point. */
+export async function setAttendancePlace(id: string, which: "in" | "out", place: string): Promise<void> {
+  await query(
+    which === "in"
+      ? `UPDATE staff_attendance SET check_in_place = $2 WHERE id = $1`
+      : `UPDATE staff_attendance SET check_out_place = $2 WHERE id = $1`,
+    [id, place]
+  );
 }

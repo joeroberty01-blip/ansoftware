@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   BUSINESSES,
+  FOLLOW_UP_METHODS,
   LEAD_SOURCES,
   LEAD_STATUSES,
   STRATEGY_CATEGORIES,
@@ -78,3 +79,25 @@ export const leadSchema = z.object({
   lastContact: optDate,
   notes: optText(3000),
 });
+
+export const followUpSchema = z.object({
+  contactedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick the date you contacted them."),
+  method: z.enum(FOLLOW_UP_METHODS),
+  outcome: z.string().trim().min(2, "Write what was said or agreed.").max(3000),
+  status: z
+    .enum(["NEW", "CONTACTED", "INTERESTED", "NOT_INTERESTED"])
+    .optional()
+    .nullable()
+    .or(z.literal(""))
+    .transform((v) => (v ? v : null)),
+  nextFollowUp: optDate,
+});
+
+export const convertSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("patient"), patientId: z.string().min(1, "Pick the patient.") }),
+  z.object({ kind: z.literal("an_client"), anClientId: z.string().min(1, "Pick the client.") }),
+  z.object({
+    kind: z.literal("new_an_client"),
+    clientType: z.enum(["HOME", "OFFICE", "COMPANY", "INSTITUTION", "OTHER"]),
+  }),
+]);

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ListToolbar } from "../../_components/list-toolbar";
-import { formatDistance, mapsUrl, NEAR_HOME_METERS } from "@/lib/geo";
+import { mapsUrl, NEAR_HOME_METERS } from "@/lib/geo";
 import { clock, type TodayRow } from "./attendance-today";
 
 interface Row extends TodayRow {
@@ -63,9 +63,9 @@ export function AttendanceTab({ staffId, staffName }: { staffId: string; staffNa
     check_out: r.check_out_at && r.check_out_lat ? clock(r.check_out_at) : "",
     hours: hours(r.minutes_worked),
     late: r.late_minutes,
+    place: r.check_in_place ?? "",
     location: `${r.check_in_lat},${r.check_in_lng}`,
     accuracy: r.check_in_accuracy_m,
-    distance: r.check_in_distance_m,
   }));
 
   return (
@@ -88,9 +88,9 @@ export function AttendanceTab({ staffId, staffName }: { staffId: string; staffNa
             { key: "check_out", label: "Check out" },
             { key: "hours", label: "Hours" },
             { key: "late", label: "Minutes late" },
-            { key: "location", label: "Location" },
+            { key: "place", label: "Checked in at" },
+            { key: "location", label: "GPS" },
             { key: "accuracy", label: "GPS accuracy (m)" },
-            { key: "distance", label: "Distance from home (m)" },
           ]}
           rows={csvRows}
         />
@@ -173,17 +173,18 @@ export function AttendanceTab({ staffId, staffName }: { staffId: string; staffNa
                         Map
                         {r.check_in_accuracy_m ? ` (±${Math.round(Number(r.check_in_accuracy_m))} m)` : ""}
                       </a>
-                      {r.check_in_distance_m != null && (
-                        <span
-                          className={`block text-xs ${
-                            r.check_in_distance_m <= NEAR_HOME_METERS
+                      <span
+                        className={`block max-w-[16rem] text-xs ${
+                          r.check_in_distance_m == null
+                            ? "text-zinc-700"
+                            : r.check_in_distance_m <= NEAR_HOME_METERS
                               ? "text-emerald-700"
                               : "text-orange-700"
-                          }`}
-                        >
-                          {formatDistance(r.check_in_distance_m)} from home
-                        </span>
-                      )}
+                        }`}
+                      >
+                        {r.check_in_distance_m != null && (r.check_in_distance_m <= NEAR_HOME_METERS ? "✓ " : "⚠ ")}
+                        {r.check_in_place ?? "Place name not found yet"}
+                      </span>
                     </span>
                   </td>
                   <td className="py-2 pr-4">

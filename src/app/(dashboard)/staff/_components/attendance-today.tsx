@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { formatDistance, mapsUrl, NEAR_HOME_METERS } from "@/lib/geo";
+import { mapsUrl, NEAR_HOME_METERS } from "@/lib/geo";
 
 export interface TodayRow {
   id: string;
@@ -14,6 +14,7 @@ export interface TodayRow {
   check_in_lng: string;
   check_in_accuracy_m: string | null;
   check_in_distance_m: number | null;
+  check_in_place: string | null;
   late_minutes: number;
   check_out_at: string | null;
   check_out_lat: string | null;
@@ -189,15 +190,18 @@ export function AttendanceTodayPanel({
                   Location
                   {r.check_in_accuracy_m ? ` (±${Math.round(Number(r.check_in_accuracy_m))} m)` : ""}
                 </a>
-                {r.check_in_distance_m != null && (
-                  <span
-                    className={`block font-semibold ${
-                      r.check_in_distance_m <= NEAR_HOME_METERS ? "text-emerald-700" : "text-orange-700"
-                    }`}
-                  >
-                    {formatDistance(r.check_in_distance_m)} from the patient&apos;s home
-                  </span>
-                )}
+                <span
+                  className={`block font-semibold ${
+                    r.check_in_distance_m == null
+                      ? "text-zinc-700"
+                      : r.check_in_distance_m <= NEAR_HOME_METERS
+                        ? "text-emerald-700"
+                        : "text-orange-700"
+                  }`}
+                >
+                  {r.check_in_distance_m != null && (r.check_in_distance_m <= NEAR_HOME_METERS ? "✓ " : "⚠ ")}
+                  {r.check_in_place ?? "Place name not found yet"}
+                </span>
               </div>
             </li>
           ))}

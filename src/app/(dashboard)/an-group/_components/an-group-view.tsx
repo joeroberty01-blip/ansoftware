@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
+import { LeadsView } from "../../marketing/_components/leads-view";
 import { ClientsTab } from "./clients-tab";
 import { LedgerTab } from "./ledger-tab";
 import { OverviewTab } from "./overview-tab";
@@ -10,6 +11,7 @@ import { TendersTab } from "./tenders-tab";
 const TABS = [
   { key: "overview", label: "Overview", adminOnly: true },
   { key: "tenders", label: "Tenders", adminOnly: false },
+  { key: "follow-ups", label: "Follow-ups", adminOnly: false },
   { key: "clients", label: "Cleaning Clients", adminOnly: false },
   { key: "income", label: "Income", adminOnly: true },
   { key: "expenses", label: "Expenses", adminOnly: false },
@@ -57,6 +59,7 @@ export function AnGroupView({ isAdmin }: { isAdmin: boolean }) {
 
       {tab === "overview" && <OverviewTab onOpenTab={openTab} />}
       {tab === "tenders" && <TendersTab />}
+      {tab === "follow-ups" && <LeadsView scope="AN_GROUP" embedded isAdmin={isAdmin} />}
       {tab === "clients" && <ClientsTab isAdmin={isAdmin} />}
       {tab === "income" && <LedgerTab key="income" kind="income" />}
       {tab === "expenses" && <LedgerTab key="expenses" kind="expenses" ownOnly={!isAdmin} />}

@@ -19,6 +19,31 @@ export default function NewPatientPage() {
   const [chronicConditions, setChronicConditions] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // Opened from Client Follow-ups ("Register as patient"): fill in what the lead already has.
+  const [leadId, setLeadId] = useState<string | null>(null);
+  const [leadName, setLeadName] = useState<string | null>(null);
+
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("lead");
+    if (!id) return;
+    let cancelled = false;
+    fetch(`/api/marketing/leads/${encodeURIComponent(id)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        const l = json?.lead;
+        if (cancelled || !l || l.status === "CONVERTED") return;
+        setLeadId(l.id);
+        setLeadName(l.name);
+        setFullName((v) => v || l.name || "");
+        setPhone((v) => v || l.phone || "");
+        setEmail((v) => v || l.email || "");
+        setAddress((v) => v || l.location || "");
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     fetch("/api/auth/me")
@@ -47,6 +72,7 @@ export default function NewPatientPage() {
           bloodType: bloodType || undefined,
           allergies: allergies || undefined,
           chronicConditions: chronicConditions || undefined,
+          leadId: leadId ?? undefined,
         }),
       });
       const json = await res.json();
@@ -84,6 +110,11 @@ export default function NewPatientPage() {
       <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
         Add New Patient
       </h1>
+      {leadId && (
+        <p className="rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-800">
+          Filled in from the follow-up lead &quot;{leadName}&quot;. Saving marks that lead as having become this patient.
+        </p>
+      )}
 
       <form onSubmit={onSubmit} className="flex flex-col gap-3" noValidate>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

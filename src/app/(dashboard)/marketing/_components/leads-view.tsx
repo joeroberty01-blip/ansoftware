@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { ListToolbar } from "../../_components/list-toolbar";
 import {
   StatCard,
@@ -34,6 +35,22 @@ interface Lead {
   created_by_name: string;
   created_at: string;
   updated_at: string;
+  converted_at: string | null;
+  converted_patient_id: string | null;
+  converted_patient_label: string | null;
+  converted_an_client_id: string | null;
+  converted_an_client_name: string | null;
+  follow_up_count: number;
+}
+
+interface FollowUp {
+  id: string;
+  contacted_on: string;
+  method: string;
+  outcome: string;
+  status_after: string | null;
+  next_follow_up: string | null;
+  created_by_name: string;
 }
 
 interface FormState {
@@ -51,22 +68,57 @@ interface FormState {
   notes: string;
 }
 
-const EMPTY: FormState = {
-  name: "",
-  organization: "",
-  phone: "",
-  email: "",
-  location: "",
-  business: "AFYA_NYUMBANI",
-  interest: "",
-  source: "FACEBOOK",
-  status: "NEW",
-  nextFollowUp: "",
-  lastContact: "",
-  notes: "",
+export type LeadsScope = "ALL" | "AFYA_NYUMBANI" | "AN_GROUP";
+
+const METHOD_LABEL: Record<string, string> = {
+  CALL: "Phone call",
+  WHATSAPP: "WhatsApp",
+  SMS: "SMS",
+  VISIT: "Visit",
+  MEETING: "Meeting",
+  EMAIL: "Email",
+  OTHER: "Other",
 };
 
 const CLOSED = ["CONVERTED", "NOT_INTERESTED"];
+
+const COPY: Record<LeadsScope, { title: string; intro: string; becameLabel: string; empty: string }> = {
+  ALL: {
+    title: "Leads",
+    intro: "People and organisations who may become clients of Afya Nyumbani or AN Group, with their numbers and every follow-up.",
+    becameLabel: "Became a client",
+    empty: "No leads recorded yet.",
+  },
+  AFYA_NYUMBANI: {
+    title: "Client Follow-ups",
+    intro: "People who asked about home care, with their numbers. Record every call or WhatsApp until they become a patient.",
+    becameLabel: "Became a patient",
+    empty: "No home-care leads yet. Add the people who call or message about our services.",
+  },
+  AN_GROUP: {
+    title: "Follow-ups",
+    intro: "Homes, offices and companies interested in cleaning. Record every call or visit until they become an AN Group client.",
+    becameLabel: "Became a client",
+    empty: "No cleaning leads yet.",
+  },
+};
+
+function emptyForm(scope: LeadsScope): FormState {
+  return {
+    name: "",
+    organization: "",
+    phone: "",
+    email: "",
+    location: "",
+    business: scope === "ALL" ? "AFYA_NYUMBANI" : scope,
+    interest: "",
+    source: "WHATSAPP",
+    status: "NEW",
+    nextFollowUp: "",
+    lastContact: todayIso(),
+    notes: "",
+  };
+}
 
 function toForm(l: Lead): FormState {
   return {
@@ -85,7 +137,21 @@ function toForm(l: Lead): FormState {
   };
 }
 
-function FollowUp({ lead }: { lead: Lead }) {
+/** "0712 345 678" / "+255712345678" → "255712345678" for a wa.me link. */
+function whatsappNumber(phone: string): string | null {
+  let d = phone.replace(/\D/g, "");
+  if (d.startsWith("0")) d = "255" + d.slice(1);
+  else if (d.length === 9) d = "255" + d;
+  return d.length >= 11 ? d : null;
+}
+
+function addDays(iso: string, n: number) {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+function FollowUpDate({ lead }: { lead: Lead }) {
   if (!lead.next_follow_up || CLOSED.includes(lead.status)) return <span className="text-zinc-400">—</span>;
   const d = lead.next_follow_up.slice(0, 10);
   const today = todayIso();
@@ -98,7 +164,47 @@ function FollowUp({ lead }: { lead: Lead }) {
   );
 }
 
-export function LeadsView({ isAdmin }: { isAdmin: boolean; userId: string }) {
+function PhoneLinks({ phone }: { phone: string | null }) {
+  if (!phone) return <span className="text-xs text-amber-700">No number yet</span>;
+  const wa = whatsappNumber(phone);
+  return (
+    <span className="flex flex-col gap-1">
+      <span className="whitespace-nowrap font-medium text-zinc-900">{phone}</span>
+      <span className="flex gap-1 print:hidden">
+        <a href={`tel:${phone.replace(/\s/g, "")}`} className="rounded-md bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700 hover:bg-blue-100">
+          Call
+        </a>
+        {wa && (
+          <a
+            href={`https://wa.me/${wa}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-md bg-green-50 px-2 py-0.5 text-xs font-medium text-green-700 hover:bg-green-100"
+          >
+            WhatsApp
+          </a>
+        )}
+      </span>
+    </span>
+  );
+}
+
+type Panel = { leadId: string; mode: "log" | "history" | "convert" } | null;
+
+export function LeadsView({
+  isAdmin,
+  canRegisterPatients = false,
+  scope = "ALL",
+  embedded = false,
+}: {
+  isAdmin: boolean;
+  canRegisterPatients?: boolean;
+  scope?: LeadsScope;
+  embedded?: boolean;
+  userId?: string;
+}) {
+  const copy = COPY[scope];
+  const url = scope === "ALL" ? "/api/marketing/leads" : `/api/marketing/leads?business=${scope}`;
   const [leads, setLeads] = useState<Lead[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [form, setForm] = useState<FormState | null>(null);
@@ -108,28 +214,30 @@ export function LeadsView({ isAdmin }: { isAdmin: boolean; userId: string }) {
   const [saving, setSaving] = useState(false);
   const [filter, setFilter] = useState("OPEN");
   const [search, setSearch] = useState("");
+  const [panel, setPanel] = useState<Panel>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
     let cancelled = false;
-    getJson("/api/marketing/leads")
+    getJson(url)
       .then((j: { leads: Lead[] }) => !cancelled && setLeads(j.leads))
       .catch(() => !cancelled && setFailed(true));
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [url]);
 
   const reload = () =>
-    getJson("/api/marketing/leads")
+    getJson(url)
       .then((j: { leads: Lead[] }) => setLeads(j.leads))
       .catch(() => setFailed(true));
 
-  const open = (state: FormState, id: string | null) => {
+  const openForm = (state: FormState, id: string | null) => {
     setForm(state);
     setEditingId(id);
     setFormError(null);
     setMessage(null);
+    setPanel(null);
     requestAnimationFrame(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
 
@@ -159,6 +267,12 @@ export function LeadsView({ isAdmin }: { isAdmin: boolean; userId: string }) {
     await reload();
   }
 
+  const done = async (text: string) => {
+    setPanel(null);
+    setMessage(text);
+    await reload();
+  };
+
   const today = todayIso();
   const month = today.slice(0, 7);
   const stats = useMemo(() => {
@@ -167,8 +281,8 @@ export function LeadsView({ isAdmin }: { isAdmin: boolean; userId: string }) {
     return {
       open: openLeads.length,
       due: openLeads.filter((l) => l.next_follow_up && l.next_follow_up.slice(0, 10) <= today).length,
-      converted: all.filter((l) => l.status === "CONVERTED" && l.updated_at.slice(0, 7) === month).length,
-      newThisMonth: all.filter((l) => l.created_at.slice(0, 7) === month).length,
+      converted: all.filter((l) => l.status === "CONVERTED" && (l.converted_at ?? l.updated_at).slice(0, 7) === month).length,
+      noNumber: openLeads.filter((l) => !l.phone).length,
     };
   }, [leads, today, month]);
 
@@ -185,29 +299,36 @@ export function LeadsView({ isAdmin }: { isAdmin: boolean; userId: string }) {
     });
   }, [leads, filter, search, today]);
 
+  const statusLabel = (s: string) => (s === "CONVERTED" ? copy.becameLabel : LEAD_STATUS_META[s]?.label ?? s);
+
   const csvRows = shown.map((l) => ({
     ...l,
     business: BUSINESS_LABEL[l.business],
     source: LEAD_SOURCE_LABEL[l.source],
-    status: LEAD_STATUS_META[l.status].label,
+    status: statusLabel(l.status),
+    became: l.converted_patient_label ?? l.converted_an_client_name ?? "",
   }));
 
   return (
-    <div className="flex flex-col gap-4 p-4 sm:p-6">
+    <div className={embedded ? "flex flex-col gap-4" : "flex flex-col gap-4 p-4 sm:p-6"}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-zinc-900">Leads</h1>
+          {embedded ? (
+            <h2 className="text-lg font-semibold text-zinc-900">{copy.title}</h2>
+          ) : (
+            <h1 className="text-2xl font-bold tracking-tight text-zinc-900">{copy.title}</h1>
+          )}
           <p className="text-sm text-zinc-500">
-            People and organisations who may become clients of Afya Nyumbani or AN Group, and when to follow up.
+            {copy.intro}
             {isAdmin ? "" : " The Admins see this list too."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 print:hidden">
-          <button type="button" onClick={() => open({ ...EMPTY, lastContact: today }, null)} className={primaryBtn}>
+          <button type="button" onClick={() => openForm(emptyForm(scope), null)} className={primaryBtn}>
             + Add Lead
           </button>
           <ListToolbar
-            filename="marketing-leads"
+            filename={scope === "AN_GROUP" ? "an-group-follow-ups" : scope === "AFYA_NYUMBANI" ? "client-follow-ups" : "marketing-leads"}
             columns={[
               { key: "name", label: "Name" },
               { key: "organization", label: "Organisation" },
@@ -220,6 +341,8 @@ export function LeadsView({ isAdmin }: { isAdmin: boolean; userId: string }) {
               { key: "status", label: "Status" },
               { key: "last_contact", label: "Last contact" },
               { key: "next_follow_up", label: "Next follow-up" },
+              { key: "follow_up_count", label: "Follow-ups" },
+              { key: "became", label: "Became" },
               { key: "notes", label: "Notes" },
             ]}
             rows={csvRows}
@@ -230,10 +353,14 @@ export function LeadsView({ isAdmin }: { isAdmin: boolean; userId: string }) {
       {message && <p className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">{message}</p>}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Open leads" value={leads ? String(stats.open) : "..."} />
-        <StatCard label="Follow up today or overdue" value={leads ? String(stats.due) : "..."} tone={stats.due ? "warn" : "plain"} />
-        <StatCard label="New this month" value={leads ? String(stats.newThisMonth) : "..."} />
-        <StatCard label="Became clients this month" value={leads ? String(stats.converted) : "..."} tone={stats.converted ? "good" : "plain"} />
+        <StatCard label="Still following up" value={leads ? String(stats.open) : "..."} />
+        <StatCard label="Call today or overdue" value={leads ? String(stats.due) : "..."} tone={stats.due ? "warn" : "plain"} />
+        <StatCard
+          label={scope === "AFYA_NYUMBANI" ? "Became patients this month" : "Became clients this month"}
+          value={leads ? String(stats.converted) : "..."}
+          tone={stats.converted ? "good" : "plain"}
+        />
+        <StatCard label="Open leads with no number" value={leads ? String(stats.noNumber) : "..."} tone={stats.noNumber ? "warn" : "plain"} />
       </div>
 
       {form && (
@@ -245,12 +372,12 @@ export function LeadsView({ isAdmin }: { isAdmin: boolean; userId: string }) {
               <input id="ld-name" value={form.name} onChange={field("name")} className={inputClass} placeholder="Person or company" />
             </div>
             <div>
-              <label className={labelClass} htmlFor="ld-org">Organisation (optional)</label>
-              <input id="ld-org" value={form.organization} onChange={field("organization")} className={inputClass} />
+              <label className={labelClass} htmlFor="ld-phone">Phone number</label>
+              <input id="ld-phone" type="tel" value={form.phone} onChange={field("phone")} className={inputClass} placeholder="e.g. 0712 345 678" />
             </div>
             <div>
-              <label className={labelClass} htmlFor="ld-phone">Phone (optional)</label>
-              <input id="ld-phone" type="tel" value={form.phone} onChange={field("phone")} className={inputClass} />
+              <label className={labelClass} htmlFor="ld-org">Organisation (optional)</label>
+              <input id="ld-org" value={form.organization} onChange={field("organization")} className={inputClass} />
             </div>
             <div>
               <label className={labelClass} htmlFor="ld-email">Email (optional)</label>
@@ -270,7 +397,13 @@ export function LeadsView({ isAdmin }: { isAdmin: boolean; userId: string }) {
             </div>
             <div>
               <label className={labelClass} htmlFor="ld-interest">Interested in (optional)</label>
-              <input id="ld-interest" value={form.interest} onChange={field("interest")} className={inputClass} placeholder="e.g. Elderly care, office cleaning" />
+              <input
+                id="ld-interest"
+                value={form.interest}
+                onChange={field("interest")}
+                className={inputClass}
+                placeholder={scope === "AN_GROUP" ? "e.g. Office cleaning twice a week" : "e.g. Elderly care, wound dressing"}
+              />
             </div>
             <div>
               <label className={labelClass} htmlFor="ld-source">Where they came from</label>
@@ -283,17 +416,19 @@ export function LeadsView({ isAdmin }: { isAdmin: boolean; userId: string }) {
             <div>
               <label className={labelClass} htmlFor="ld-status">Status</label>
               <select id="ld-status" value={form.status} onChange={field("status")} className={inputClass}>
-                {Object.entries(LEAD_STATUS_META).map(([v, m]) => (
-                  <option key={v} value={v}>{m.label}</option>
-                ))}
+                {Object.keys(LEAD_STATUS_META)
+                  .filter((v) => v !== "CONVERTED" || form.status === "CONVERTED")
+                  .map((v) => (
+                    <option key={v} value={v}>{statusLabel(v)}</option>
+                  ))}
               </select>
             </div>
             <div>
-              <label className={labelClass} htmlFor="ld-last">Last contact (optional)</label>
+              <label className={labelClass} htmlFor="ld-last">First / last contact</label>
               <input id="ld-last" type="date" value={form.lastContact} onChange={field("lastContact")} className={inputClass} />
             </div>
             <div>
-              <label className={labelClass} htmlFor="ld-next">Next follow-up (optional)</label>
+              <label className={labelClass} htmlFor="ld-next">Next follow-up</label>
               <input id="ld-next" type="date" value={form.nextFollowUp} onChange={field("nextFollowUp")} className={inputClass} />
             </div>
             <div className="sm:col-span-2 lg:col-span-3">
@@ -321,11 +456,11 @@ export function LeadsView({ isAdmin }: { isAdmin: boolean; userId: string }) {
             aria-label="Filter leads"
             className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm"
           >
-            <option value="OPEN">Open leads</option>
-            <option value="DUE">Follow up today or overdue</option>
-            <option value="ALL">All leads</option>
-            {Object.entries(LEAD_STATUS_META).map(([v, m]) => (
-              <option key={v} value={v}>{m.label}</option>
+            <option value="OPEN">Still following up</option>
+            <option value="DUE">Call today or overdue</option>
+            <option value="ALL">All</option>
+            {Object.keys(LEAD_STATUS_META).map((v) => (
+              <option key={v} value={v}>{statusLabel(v)}</option>
             ))}
           </select>
           <input
@@ -344,60 +479,345 @@ export function LeadsView({ isAdmin }: { isAdmin: boolean; userId: string }) {
         ) : !leads ? (
           <p className="text-sm text-zinc-500">Loading...</p>
         ) : shown.length === 0 ? (
-          <p className="py-6 text-center text-sm text-zinc-500">
-            {leads.length === 0 ? "No leads recorded yet." : "No leads match this filter."}
-          </p>
+          <p className="py-6 text-center text-sm text-zinc-500">{leads.length === 0 ? copy.empty : "No leads match this filter."}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-zinc-200 text-xs text-zinc-500">
-                  <th className="min-w-[12rem] py-2 pr-4">Lead</th>
-                  <th className="py-2 pr-4">Contact</th>
+                  <th className="min-w-[12rem] py-2 pr-4">Name</th>
+                  <th className="py-2 pr-4">Number</th>
                   <th className="py-2 pr-4">Interested in</th>
-                  <th className="py-2 pr-4">Source</th>
                   <th className="py-2 pr-4">Status</th>
                   <th className="py-2 pr-4">Next follow-up</th>
                   <th className="py-2 print:hidden" />
                 </tr>
               </thead>
               <tbody>
-                {shown.map((l) => (
-                  <tr key={l.id} className="border-b border-zinc-100 align-top">
-                    <td className="py-2 pr-4">
-                      <p className="font-medium text-zinc-900">{l.name}</p>
-                      <p className="text-xs text-zinc-500">
-                        {[l.organization, l.location].filter(Boolean).join(" · ") || "—"}
-                      </p>
-                      {l.notes && <p className="mt-0.5 line-clamp-2 text-xs text-zinc-500">{l.notes}</p>}
-                    </td>
-                    <td className="py-2 pr-4 text-xs">
-                      {l.phone && (
-                        <a href={`tel:${l.phone}`} className="block text-blue-700 hover:underline">{l.phone}</a>
+                {shown.map((l) => {
+                  const active = panel?.leadId === l.id ? panel.mode : null;
+                  const closed = l.status === "CONVERTED";
+                  const toggle = (mode: "log" | "history" | "convert") =>
+                    setPanel(active === mode ? null : { leadId: l.id, mode });
+                  return (
+                    <Fragment key={l.id}>
+                      <tr className={`align-top ${active ? "bg-blue-50/40" : "border-b border-zinc-100"}`}>
+                        <td className="py-2 pr-4">
+                          <p className="font-medium text-zinc-900">{l.name}</p>
+                          <p className="text-xs text-zinc-500">
+                            {[l.organization, l.location].filter(Boolean).join(" · ") || "—"}
+                          </p>
+                          {l.notes && <p className="mt-0.5 line-clamp-2 text-xs text-zinc-500">{l.notes}</p>}
+                        </td>
+                        <td className="py-2 pr-4 text-sm"><PhoneLinks phone={l.phone} /></td>
+                        <td className="py-2 pr-4">
+                          <p>{l.interest ?? "—"}</p>
+                          <p className="text-xs text-zinc-500">
+                            {scope === "ALL" || l.business === "BOTH" ? `${BUSINESS_LABEL[l.business]} · ` : ""}
+                            {LEAD_SOURCE_LABEL[l.source]}
+                          </p>
+                        </td>
+                        <td className="py-2 pr-4">
+                          <Badge meta={{ ...LEAD_STATUS_META[l.status], label: statusLabel(l.status) }} />
+                          {closed && (l.converted_patient_label || l.converted_an_client_name) && (
+                            <p className="mt-1 text-xs font-medium text-green-800">
+                              {l.converted_patient_id && isAdmin ? (
+                                <Link href={`/patients/${l.converted_patient_id}`} className="hover:underline">
+                                  {l.converted_patient_label}
+                                </Link>
+                              ) : (
+                                l.converted_patient_label ?? l.converted_an_client_name
+                              )}
+                            </p>
+                          )}
+                          {l.last_contact && <p className="mt-1 text-xs text-zinc-500">Last contact: {fmtDate(l.last_contact)}</p>}
+                        </td>
+                        <td className="py-2 pr-4 whitespace-nowrap"><FollowUpDate lead={l} /></td>
+                        <td className="py-2 print:hidden">
+                          <div className="flex flex-wrap gap-1">
+                            {!closed && (
+                              <button type="button" onClick={() => toggle("log")} className={smallBtn}>
+                                Record follow-up
+                              </button>
+                            )}
+                            <button type="button" onClick={() => toggle("history")} className={smallBtn}>
+                              History ({l.follow_up_count})
+                            </button>
+                            {!closed && (
+                              <button type="button" onClick={() => toggle("convert")} className={smallBtn}>
+                                {scope === "AN_GROUP" || (scope === "ALL" && l.business === "AN_GROUP") ? "Became a client" : "Became a patient"}
+                              </button>
+                            )}
+                            <button type="button" onClick={() => openForm(toForm(l), l.id)} className={smallBtn}>
+                              Edit
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                      {active && (
+                        <tr className="border-b border-zinc-100 bg-blue-50/40">
+                          <td colSpan={6} className="px-2 pb-3">
+                            {active === "log" && (
+                              <LogForm lead={l} onDone={() => done(`Follow-up recorded for ${l.name}.`)} onCancel={() => setPanel(null)} />
+                            )}
+                            {active === "history" && <History leadId={l.id} />}
+                            {active === "convert" && (
+                              <ConvertForm
+                                lead={l}
+                                scope={scope}
+                                canRegisterPatients={canRegisterPatients}
+                                onDone={(t) => done(t)}
+                                onCancel={() => setPanel(null)}
+                              />
+                            )}
+                          </td>
+                        </tr>
                       )}
-                      {l.email && <p className="text-zinc-600">{l.email}</p>}
-                      {!l.phone && !l.email && "—"}
-                    </td>
-                    <td className="py-2 pr-4">
-                      <p>{l.interest ?? "—"}</p>
-                      <p className="text-xs text-zinc-500">{BUSINESS_LABEL[l.business]}</p>
-                    </td>
-                    <td className="py-2 pr-4 whitespace-nowrap">{LEAD_SOURCE_LABEL[l.source]}</td>
-                    <td className="py-2 pr-4 whitespace-nowrap">
-                      <Badge meta={LEAD_STATUS_META[l.status]} />
-                      {l.last_contact && <p className="mt-1 text-xs text-zinc-500">Last: {fmtDate(l.last_contact)}</p>}
-                    </td>
-                    <td className="py-2 pr-4 whitespace-nowrap"><FollowUp lead={l} /></td>
-                    <td className="py-2 print:hidden">
-                      <button type="button" onClick={() => open(toForm(l), l.id)} className={smallBtn}>Edit</button>
-                    </td>
-                  </tr>
-                ))}
+                    </Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+function LogForm({ lead, onDone, onCancel }: { lead: Lead; onDone: () => void; onCancel: () => void }) {
+  const today = todayIso();
+  const [f, setF] = useState({
+    contactedOn: today,
+    method: lead.phone ? "CALL" : "VISIT",
+    outcome: "",
+    status: lead.status === "NEW" ? "CONTACTED" : lead.status,
+    nextFollowUp: addDays(today, 3),
+  });
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const set =
+    (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
+      setF((v) => ({ ...v, [k]: e.target.value }));
+  const notInterested = f.status === "NOT_INTERESTED";
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    const body = { ...f, nextFollowUp: notInterested ? "" : f.nextFollowUp };
+    const { ok, json } = await sendJson(`/api/marketing/leads/${lead.id}/follow-ups`, "POST", body);
+    setSaving(false);
+    if (!ok) {
+      setError(json.error ?? "Couldn't save the follow-up.");
+      return;
+    }
+    onDone();
+  }
+
+  return (
+    <form onSubmit={submit} noValidate className="rounded-lg border border-blue-100 bg-white p-3">
+      <p className="mb-2 text-sm font-semibold text-zinc-900">Record a follow-up with {lead.name}</p>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div>
+          <label className={labelClass} htmlFor={`fu-date-${lead.id}`}>Date</label>
+          <input id={`fu-date-${lead.id}`} type="date" max={today} value={f.contactedOn} onChange={set("contactedOn")} className={inputClass} />
+        </div>
+        <div>
+          <label className={labelClass} htmlFor={`fu-method-${lead.id}`}>How</label>
+          <select id={`fu-method-${lead.id}`} value={f.method} onChange={set("method")} className={inputClass}>
+            {Object.entries(METHOD_LABEL).map(([v, l]) => (
+              <option key={v} value={v}>{l}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className={labelClass} htmlFor={`fu-status-${lead.id}`}>Now they are</label>
+          <select id={`fu-status-${lead.id}`} value={f.status} onChange={set("status")} className={inputClass}>
+            <option value="CONTACTED">Contacted</option>
+            <option value="INTERESTED">Interested</option>
+            <option value="NOT_INTERESTED">Not interested</option>
+          </select>
+        </div>
+        <div>
+          <label className={labelClass} htmlFor={`fu-next-${lead.id}`}>Next follow-up</label>
+          <input
+            id={`fu-next-${lead.id}`}
+            type="date"
+            min={today}
+            value={notInterested ? "" : f.nextFollowUp}
+            disabled={notInterested}
+            onChange={set("nextFollowUp")}
+            className={inputClass}
+          />
+        </div>
+        <div className="sm:col-span-2 lg:col-span-4">
+          <label className={labelClass} htmlFor={`fu-outcome-${lead.id}`}>What was said or agreed</label>
+          <textarea
+            id={`fu-outcome-${lead.id}`}
+            rows={2}
+            value={f.outcome}
+            onChange={set("outcome")}
+            className={inputClass}
+            placeholder="e.g. Asked the price of a night nurse; will discuss with the family and call back on Friday."
+          />
+        </div>
+      </div>
+      {error && <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+      <div className="mt-3 flex gap-2">
+        <button type="submit" disabled={saving} className={primaryBtn}>{saving ? "Saving..." : "Save Follow-up"}</button>
+        <button type="button" onClick={onCancel} className={secondaryBtn}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+function History({ leadId }: { leadId: string }) {
+  const [rows, setRows] = useState<FollowUp[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    getJson(`/api/marketing/leads/${leadId}/follow-ups`)
+      .then((j: { followUps: FollowUp[] }) => !cancelled && setRows(j.followUps))
+      .catch(() => !cancelled && setFailed(true));
+    return () => {
+      cancelled = true;
+    };
+  }, [leadId]);
+
+  if (failed) return <p className="text-sm text-red-600">Couldn&apos;t load the history.</p>;
+  if (!rows) return <p className="text-sm text-zinc-500">Loading...</p>;
+  if (rows.length === 0) return <p className="text-sm text-zinc-500">No follow-ups recorded yet.</p>;
+  return (
+    <ol className="flex flex-col gap-2 rounded-lg border border-blue-100 bg-white p-3">
+      {rows.map((r) => (
+        <li key={r.id} className="border-l-2 border-blue-200 pl-3 text-sm">
+          <p className="text-xs text-zinc-500">
+            {fmtDate(r.contacted_on)} · {METHOD_LABEL[r.method] ?? r.method} · by {r.created_by_name}
+            {r.status_after ? ` · ${LEAD_STATUS_META[r.status_after]?.label ?? r.status_after}` : ""}
+          </p>
+          <p className="whitespace-pre-line text-zinc-800">{r.outcome}</p>
+          {r.next_follow_up && <p className="text-xs text-zinc-500">Next follow-up: {fmtDate(r.next_follow_up)}</p>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+interface LinkOptions {
+  patients: { id: string; label: string }[];
+  anClients: { id: string; label: string }[];
+}
+
+function ConvertForm({
+  lead,
+  scope,
+  canRegisterPatients,
+  onDone,
+  onCancel,
+}: {
+  lead: Lead;
+  scope: LeadsScope;
+  canRegisterPatients: boolean;
+  onDone: (message: string) => void;
+  onCancel: () => void;
+}) {
+  const forAnGroup = scope === "AN_GROUP" || (scope === "ALL" && lead.business === "AN_GROUP");
+  const [options, setOptions] = useState<LinkOptions | null>(null);
+  const [pick, setPick] = useState("");
+  const [clientType, setClientType] = useState(lead.organization ? "COMPANY" : "HOME");
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    getJson("/api/marketing/leads/link-options")
+      .then((j: LinkOptions) => !cancelled && setOptions(j))
+      .catch(() => !cancelled && setError("Couldn't load the list."));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function send(body: Record<string, string>, text: string) {
+    setSaving(true);
+    setError(null);
+    const { ok, json } = await sendJson(`/api/marketing/leads/${lead.id}/convert`, "POST", body);
+    setSaving(false);
+    if (!ok) {
+      setError(json.error ?? "Couldn't save.");
+      return;
+    }
+    onDone(text);
+  }
+
+  const list = forAnGroup ? options?.anClients : options?.patients;
+  return (
+    <div className="flex flex-col gap-3 rounded-lg border border-green-100 bg-white p-3 text-sm">
+      <p className="font-semibold text-zinc-900">
+        {forAnGroup ? `${lead.name} became an AN Group client` : `${lead.name} became a patient`}
+      </p>
+      {forAnGroup && (
+        <div className="flex flex-wrap items-end gap-2">
+          <div>
+            <label className={labelClass} htmlFor={`cv-type-${lead.id}`}>Add them to Cleaning Clients as</label>
+            <select id={`cv-type-${lead.id}`} value={clientType} onChange={(e) => setClientType(e.target.value)} className={inputClass}>
+              <option value="HOME">Home</option>
+              <option value="OFFICE">Office</option>
+              <option value="COMPANY">Company</option>
+              <option value="INSTITUTION">Institution</option>
+              <option value="OTHER">Other</option>
+            </select>
+          </div>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => send({ kind: "new_an_client", clientType }, `${lead.name} was added to Cleaning Clients.`)}
+            className={primaryBtn}
+          >
+            Add as new client
+          </button>
+        </div>
+      )}
+      {!forAnGroup && canRegisterPatients && (
+        <div>
+          <Link href={`/patients/new?lead=${lead.id}`} className={`inline-block ${primaryBtn}`}>
+            Register as new patient
+          </Link>
+          <p className="mt-1 text-xs text-zinc-500">Opens the patient form with their name and number filled in.</p>
+        </div>
+      )}
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="min-w-[16rem] flex-1 sm:max-w-sm">
+          <label className={labelClass} htmlFor={`cv-pick-${lead.id}`}>
+            {forAnGroup ? "Or: they are already in Cleaning Clients" : "Already registered? Pick the patient"}
+          </label>
+          <select id={`cv-pick-${lead.id}`} value={pick} onChange={(e) => setPick(e.target.value)} className={inputClass} disabled={!options}>
+            <option value="">{options ? "Choose..." : "Loading..."}</option>
+            {(list ?? []).map((o) => (
+              <option key={o.id} value={o.id}>{o.label}</option>
+            ))}
+          </select>
+        </div>
+        <button
+          type="button"
+          disabled={saving || !pick}
+          onClick={() =>
+            send(
+              forAnGroup ? { kind: "an_client", anClientId: pick } : { kind: "patient", patientId: pick },
+              forAnGroup ? `${lead.name} is marked as an AN Group client.` : `${lead.name} is marked as a patient.`
+            )
+          }
+          className={secondaryBtn}
+        >
+          Link
+        </button>
+        <button type="button" onClick={onCancel} className={secondaryBtn}>Cancel</button>
+      </div>
+      {!forAnGroup && !canRegisterPatients && (
+        <p className="text-xs text-zinc-500">An Admin or the Chief C.O registers new patients. Once registered, link them here.</p>
+      )}
+      {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-red-700">{error}</p>}
     </div>
   );
 }

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ListToolbar } from "../_components/list-toolbar";
-import { formatDistance, mapsUrl } from "@/lib/geo";
+import { mapsUrl } from "@/lib/geo";
 import { WEAK_ACCURACY_M } from "@/lib/locate";
 
 interface Row {
@@ -17,11 +17,13 @@ interface Row {
   check_in_lng: string;
   check_in_accuracy_m: string | null;
   check_in_distance_m: number | null;
+  check_in_place: string | null;
   late_minutes: number;
   check_out_at: string | null;
   check_out_lat: string | null;
   check_out_lng: string | null;
   check_out_distance_m: number | null;
+  check_out_place: string | null;
   has_photo: boolean;
   minutes_worked: number | null;
 }
@@ -55,18 +57,22 @@ function shiftDay(date: string, days: number) {
   return d.toISOString().slice(0, 10);
 }
 
-function Distance({ m, near, hasHome }: { m: number | null; near: number; hasHome: boolean }) {
-  if (m == null) {
-    return <span className="text-xs text-zinc-500">{hasHome ? "-" : "Home not set"}</span>;
-  }
-  const ok = m <= near;
+/**
+ * Where the staff member was: the place name from the GPS point. Green with ✓
+ * at the patient's home, orange with ⚠ away from it, grey when the patient's
+ * home isn't saved yet.
+ */
+function Place({ name, m, near }: { name: string | null; m: number | null; near: number }) {
+  const cls =
+    m == null ? "bg-zinc-100 text-zinc-700" : m <= near ? "bg-emerald-50 text-emerald-800" : "bg-orange-50 text-orange-900";
+  const mark = m == null ? "" : m <= near ? "✓ " : "⚠ ";
   return (
     <span
-      className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-        ok ? "bg-emerald-100 text-emerald-700" : "bg-orange-100 text-orange-800"
-      }`}
+      className={`inline-block max-w-[16rem] rounded-lg px-2 py-0.5 text-xs font-medium ${cls}`}
+      title={m == null ? undefined : m <= near ? "At the patient's home" : "Away from the patient's home"}
     >
-      {ok ? "✓" : "⚠"} {formatDistance(m)}
+      {mark}
+      {name ?? "Place name not found yet"}
     </span>
   );
 }
@@ -268,7 +274,7 @@ export default function AttendancePage() {
                       <th className="py-2 pr-4">Staff</th>
                       <th className="py-2 pr-4">Patient</th>
                       <th className="py-2 pr-4">Checked in</th>
-                      <th className="py-2 pr-4">Distance</th>
+                      <th className="py-2 pr-4">Location</th>
                       <th className="py-2 pr-4">Checked out</th>
                       <th className="py-2 pr-4">Hours</th>
                       <th className="py-2 pr-4">Selfie</th>
@@ -290,7 +296,7 @@ export default function AttendancePage() {
                         </td>
                         <td className="py-2 pr-4">
                           <span className="flex flex-col items-start gap-1">
-                            <Distance m={r.check_in_distance_m} near={near} hasHome={!!r.patient_home_lat} />
+                            <Place name={r.check_in_place} m={r.check_in_distance_m} near={near} />
                             <a
                               href={mapsUrl(r.check_in_lat, r.check_in_lng)}
                               target="_blank"
@@ -313,7 +319,7 @@ export default function AttendancePage() {
                           ) : r.check_out_at ? (
                             <span className="flex flex-col items-start gap-1">
                               {time(r.check_out_at)}
-                              <Distance m={r.check_out_distance_m} near={near} hasHome={!!r.patient_home_lat} />
+                              <Place name={r.check_out_place} m={r.check_out_distance_m} near={near} />
                             </span>
                           ) : (
                             <span className="text-xs font-semibold text-emerald-700">Still on shift</span>
