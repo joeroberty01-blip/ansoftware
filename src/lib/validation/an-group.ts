@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { TENDER_STATUSES } from "../repo/an-tenders";
+import { DELIVERY_STATUSES, TENDER_PAYMENT_STATUSES, TENDER_STATUSES } from "../repo/an-tenders";
 import {
   CLIENT_BILLING,
   CLIENT_STATUSES,
@@ -37,6 +37,29 @@ const optMoney = (label: string) =>
     )
     .transform((v) => (v ? v : null));
 
+// Quantity or price on a proforma line; 0 is allowed (an item quoted but not taken).
+const lineNumber = (label: string) =>
+  z.preprocess(
+    (v) => (typeof v === "number" ? String(v) : typeof v === "string" ? v.replace(/[,\s]/g, "") : v),
+    z.string({ message: `Write the ${label}.` }).regex(/^\d+(\.\d{1,2})?$/, `Invalid ${label}: use numbers only`)
+  );
+
+export const tenderItemSchema = z.object({
+  item: z.string().trim().min(1, "Every item line needs a name.").max(300),
+  unit: optText(50),
+  quantity: lineNumber("quantity"),
+  unitPrice: lineNumber("unit price"),
+  remark: optText(300),
+});
+
+const optStatus = <T extends readonly [string, ...string[]]>(values: T) =>
+  z
+    .enum(values)
+    .optional()
+    .nullable()
+    .or(z.literal(""))
+    .transform((v) => (v ? v : null));
+
 export const tenderSchema = z
   .object({
     tenderNumber: optText(100),
@@ -57,15 +80,15 @@ export const tenderSchema = z
     bidAmount: optMoney("bid amount"),
     contractValue: optMoney("contract value"),
     status: z.enum(TENDER_STATUSES),
+    deliveryStatus: optStatus(DELIVERY_STATUSES),
+    paymentStatus: optStatus(TENDER_PAYMENT_STATUSES),
+    // Left out = keep the tender's items as they are.
+    items: z.array(tenderItemSchema).max(500, "Too many item lines.").optional(),
     submittedAt: optDate,
     resultDate: optDate,
     responsibleUserId: optText(100),
     contact: optText(300),
     notes: optText(2000),
-  })
-  .refine((d) => d.status !== "SUBMITTED" || d.submittedAt, {
-    message: "Write the date it was submitted.",
-    path: ["submittedAt"],
   });
 
 export type TenderBody = z.infer<typeof tenderSchema>;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ListToolbar } from "../../_components/list-toolbar";
 import {
   StatCard,
@@ -16,6 +16,42 @@ import {
   smallBtn,
   todayIso,
 } from "./ui";
+
+type Delivery = "NOT_DELIVERED" | "PARTLY_DELIVERED" | "DELIVERED";
+type Payment = "UNPAID" | "PARTLY_PAID" | "PAID";
+
+const DELIVERY_META: Record<Delivery, { label: string; cls: string }> = {
+  NOT_DELIVERED: { label: "Not delivered", cls: "bg-amber-100 text-amber-800" },
+  PARTLY_DELIVERED: { label: "Partly delivered", cls: "bg-amber-100 text-amber-800" },
+  DELIVERED: { label: "Delivered", cls: "bg-green-100 text-green-800" },
+};
+const PAYMENT_META: Record<Payment, { label: string; cls: string }> = {
+  UNPAID: { label: "Unpaid", cls: "bg-red-100 text-red-700" },
+  PARTLY_PAID: { label: "Partly paid", cls: "bg-amber-100 text-amber-800" },
+  PAID: { label: "Paid", cls: "bg-green-100 text-green-800" },
+};
+
+interface ItemRow {
+  id: string;
+  line_no: number;
+  item: string;
+  unit: string | null;
+  quantity: string;
+  unit_price: string;
+  total: string;
+  remark: string | null;
+}
+
+interface ItemLine {
+  item: string;
+  unit: string;
+  quantity: string;
+  unitPrice: string;
+  remark: string;
+}
+const EMPTY_LINE: ItemLine = { item: "", unit: "", quantity: "", unitPrice: "", remark: "" };
+const num = (v: string) => Number(v.replace(/[,\s]/g, "")) || 0;
+const qty = (v: string) => Number(v).toLocaleString("en-US", { maximumFractionDigits: 2 });
 
 type Status = "IDENTIFIED" | "PREPARING" | "SUBMITTED" | "WON" | "LOST" | "NOT_BIDDING" | "CANCELLED";
 
@@ -33,6 +69,10 @@ export interface Tender {
   bid_amount: string | null;
   contract_value: string | null;
   status: Status;
+  delivery_status: Delivery | null;
+  payment_status: Payment | null;
+  item_count: number;
+  items_total: string | null;
   submitted_at: string | null;
   result_date: string | null;
   responsible_user_id: string | null;
@@ -68,6 +108,11 @@ interface FormState {
   bidAmount: string;
   contractValue: string;
   status: Status;
+  deliveryStatus: Delivery | "";
+  paymentStatus: Payment | "";
+  items: ItemLine[];
+  /** False while an edited tender's items haven't loaded: then they're left as they are. */
+  itemsLoaded: boolean;
   submittedAt: string;
   resultDate: string;
   responsibleUserId: string;
@@ -88,6 +133,10 @@ const EMPTY: FormState = {
   bidAmount: "",
   contractValue: "",
   status: "IDENTIFIED",
+  deliveryStatus: "",
+  paymentStatus: "",
+  items: [],
+  itemsLoaded: true,
   submittedAt: "",
   resultDate: "",
   responsibleUserId: "",
@@ -109,6 +158,10 @@ function toForm(t: Tender): FormState {
     bidAmount: t.bid_amount ?? "",
     contractValue: t.contract_value ?? "",
     status: t.status,
+    deliveryStatus: t.delivery_status ?? "",
+    paymentStatus: t.payment_status ?? "",
+    items: [],
+    itemsLoaded: t.item_count === 0,
     submittedAt: t.submitted_at ?? "",
     resultDate: t.result_date ?? "",
     responsibleUserId: t.responsible_user_id ?? "",
@@ -151,6 +204,46 @@ export function TendersTab() {
   const [statusFilter, setStatusFilter] = useState<"ACTIVE" | "ALL" | Status>("ACTIVE");
   const [search, setSearch] = useState("");
   const formRef = useRef<HTMLFormElement>(null);
+  const [expanded, setExpanded] = useState<Record<string, ItemRow[] | "loading" | "error">>({});
+
+  const toggleItems = (id: string) => {
+    if (expanded[id]) {
+      setExpanded((e) => {
+        const next = { ...e };
+        delete next[id];
+        return next;
+      });
+      return;
+    }
+    setExpanded((e) => ({ ...e, [id]: "loading" }));
+    getJson(`/api/an-group/tenders/${id}`)
+      .then((json: { items: ItemRow[] }) => setExpanded((e) => ({ ...e, [id]: json.items })))
+      .catch(() => setExpanded((e) => ({ ...e, [id]: "error" })));
+  };
+
+  const editTender = (t: Tender) => {
+    openForm(toForm(t), t.id);
+    if (t.item_count === 0) return;
+    getJson(`/api/an-group/tenders/${t.id}`)
+      .then((json: { items: ItemRow[] }) =>
+        setForm((f) =>
+          f
+            ? {
+                ...f,
+                itemsLoaded: true,
+                items: json.items.map((i) => ({
+                  item: i.item,
+                  unit: i.unit ?? "",
+                  quantity: String(Number(i.quantity)),
+                  unitPrice: String(Number(i.unit_price)),
+                  remark: i.remark ?? "",
+                })),
+              }
+            : f
+        )
+      )
+      .catch(() => setFormError("Couldn't load this tender's items. You can still save the other details."));
+  };
 
   const apply = (json: { tenders: Tender[]; people: { id: string; full_name: string }[] }) => {
     setTenders(json.tenders);
@@ -178,6 +271,10 @@ export function TendersTab() {
   };
 
   const set = (patch: Partial<FormState>) => setForm((f) => (f ? { ...f, ...patch } : f));
+  const setLine = (i: number, patch: Partial<ItemLine>) =>
+    setForm((f) => (f ? { ...f, items: f.items.map((l, j) => (j === i ? { ...l, ...patch } : l)) } : f));
+  const itemsTotal = (form?.items ?? []).reduce((sum, l) => sum + num(l.quantity) * num(l.unitPrice), 0);
+
   const field =
     (k: keyof FormState) =>
     (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
@@ -191,7 +288,14 @@ export function TendersTab() {
     const { ok, json } = await sendJson(
       editingId ? `/api/an-group/tenders/${editingId}` : "/api/an-group/tenders",
       editingId ? "PATCH" : "POST",
-      form
+      {
+        ...form,
+        itemsLoaded: undefined,
+        // Blank lines are dropped; while the items haven't loaded they're left alone.
+        items: form.itemsLoaded
+          ? form.items.filter((l) => l.item.trim() || l.quantity.trim() || l.unitPrice.trim())
+          : undefined,
+      }
     );
     setSaving(false);
     if (!ok) {
@@ -236,6 +340,8 @@ export function TendersTab() {
   const csvRows = shown.map((t) => ({
     ...t,
     status: TENDER_STATUS_META[t.status].label,
+    delivery: t.delivery_status ? DELIVERY_META[t.delivery_status].label : "",
+    payment: t.payment_status ? PAYMENT_META[t.payment_status].label : "",
     deadline: [t.deadline_date, t.deadline_time].filter(Boolean).join(" "),
   }));
 
@@ -260,6 +366,9 @@ export function TendersTab() {
               { key: "status", label: "Status" },
               { key: "submitted_at", label: "Submitted" },
               { key: "contract_value", label: "Contract Value" },
+              { key: "delivery", label: "Delivery" },
+              { key: "payment", label: "Payment" },
+              { key: "item_count", label: "Items" },
               { key: "responsible_name", label: "In Charge" },
               { key: "notes", label: "Notes" },
             ]}
@@ -367,10 +476,34 @@ export function TendersTab() {
               </div>
             )}
             {form.status === "WON" && (
-              <div>
-                <label className={labelClass} htmlFor="tn-contract">Contract value (TZS)</label>
-                <input id="tn-contract" inputMode="decimal" value={form.contractValue} onChange={field("contractValue")} className={inputClass} />
-              </div>
+              <>
+                <div>
+                  <label className={labelClass} htmlFor="tn-contract">Contract value (TZS)</label>
+                  <input id="tn-contract" inputMode="decimal" value={form.contractValue} onChange={field("contractValue")} className={inputClass} />
+                </div>
+                <div>
+                  <label className={labelClass} htmlFor="tn-delivery">Delivery</label>
+                  <select id="tn-delivery" value={form.deliveryStatus} onChange={field("deliveryStatus")} className={inputClass}>
+                    <option value="">-- not recorded --</option>
+                    {(Object.keys(DELIVERY_META) as Delivery[]).map((d) => (
+                      <option key={d} value={d}>
+                        {DELIVERY_META[d].label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className={labelClass} htmlFor="tn-payment">Payment</label>
+                  <select id="tn-payment" value={form.paymentStatus} onChange={field("paymentStatus")} className={inputClass}>
+                    <option value="">-- not recorded --</option>
+                    {(Object.keys(PAYMENT_META) as Payment[]).map((p) => (
+                      <option key={p} value={p}>
+                        {PAYMENT_META[p].label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </>
             )}
             <div>
               <label className={labelClass} htmlFor="tn-owner">Person in charge (optional)</label>
@@ -392,6 +525,87 @@ export function TendersTab() {
               <textarea id="tn-notes" rows={3} value={form.notes} onChange={field("notes")} className={inputClass} placeholder="Documents needed, site visit, clarification meeting, why we lost..." />
             </div>
           </div>
+
+          <div className="mt-5">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-zinc-900">Items quoted (proforma)</h3>
+              {form.itemsLoaded && form.items.length > 0 && (
+                <p className="text-sm text-zinc-700">
+                  Total <span className="font-semibold">{money(itemsTotal)}</span>
+                  {Math.abs(num(form.bidAmount) - itemsTotal) > 0.005 && (
+                    <button type="button" onClick={() => set({ bidAmount: String(itemsTotal) })} className={`ml-2 ${smallBtn}`}>
+                      Use as our bid
+                    </button>
+                  )}
+                </p>
+              )}
+            </div>
+            {!form.itemsLoaded ? (
+              <p className="text-sm text-zinc-500">Loading items...</p>
+            ) : (
+              <>
+                {form.items.length > 0 && (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[640px] text-left text-sm">
+                      <thead>
+                        <tr className="text-xs text-zinc-500">
+                          <th className="w-8 py-1 pr-2">#</th>
+                          <th className="py-1 pr-2">Item</th>
+                          <th className="w-24 py-1 pr-2">Unit</th>
+                          <th className="w-20 py-1 pr-2">Qty</th>
+                          <th className="w-28 py-1 pr-2">Unit price</th>
+                          <th className="w-28 py-1 pr-2 text-right">Total</th>
+                          <th className="w-28 py-1 pr-2">Remark</th>
+                          <th className="w-8 py-1" />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {form.items.map((l, i) => (
+                          <tr key={i} className="align-top">
+                            <td className="py-1 pr-2 pt-3 text-xs text-zinc-500">{i + 1}</td>
+                            <td className="py-1 pr-2">
+                              <input aria-label={`Item ${i + 1}`} value={l.item} onChange={(e) => setLine(i, { item: e.target.value })} className={inputClass} />
+                            </td>
+                            <td className="py-1 pr-2">
+                              <input aria-label={`Unit ${i + 1}`} value={l.unit} onChange={(e) => setLine(i, { unit: e.target.value })} className={inputClass} placeholder="Pcs" />
+                            </td>
+                            <td className="py-1 pr-2">
+                              <input aria-label={`Quantity ${i + 1}`} inputMode="decimal" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} className={inputClass} />
+                            </td>
+                            <td className="py-1 pr-2">
+                              <input aria-label={`Unit price ${i + 1}`} inputMode="decimal" value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} className={inputClass} />
+                            </td>
+                            <td className="py-1 pr-2 pt-3 text-right whitespace-nowrap">{money(num(l.quantity) * num(l.unitPrice))}</td>
+                            <td className="py-1 pr-2">
+                              <input aria-label={`Remark ${i + 1}`} value={l.remark} onChange={(e) => setLine(i, { remark: e.target.value })} className={inputClass} />
+                            </td>
+                            <td className="py-1 pt-2">
+                              <button
+                                type="button"
+                                aria-label={`Remove item ${i + 1}`}
+                                onClick={() => setForm((f) => (f ? { ...f, items: f.items.filter((_, j) => j !== i) } : f))}
+                                className="rounded px-2 py-1 text-zinc-400 hover:bg-red-50 hover:text-red-600"
+                              >
+                                ×
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setForm((f) => (f ? { ...f, items: [...f.items, { ...EMPTY_LINE }] } : f))}
+                  className={`mt-2 ${smallBtn}`}
+                >
+                  + Add item
+                </button>
+              </>
+            )}
+          </div>
+
           {formError && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{formError}</p>}
           <div className="mt-4 flex gap-2">
             <button type="submit" disabled={saving} className={primaryBtn}>
@@ -455,7 +669,8 @@ export function TendersTab() {
               </thead>
               <tbody>
                 {shown.map((t) => (
-                  <tr key={t.id} className="border-b border-zinc-100 align-top">
+                  <Fragment key={t.id}>
+                  <tr className="border-b border-zinc-100 align-top">
                     <td className="py-2 pr-4 whitespace-nowrap">
                       {fmtDate(t.deadline_date)}
                       {t.deadline_time && <span className="text-zinc-500"> {t.deadline_time}</span>}
@@ -469,6 +684,16 @@ export function TendersTab() {
                         {[t.tender_number, t.category].filter(Boolean).join(" · ") || "—"}
                       </p>
                       {t.notes && <p className="mt-0.5 line-clamp-2 text-xs text-zinc-500">{t.notes}</p>}
+                      {t.item_count > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => toggleItems(t.id)}
+                          aria-expanded={!!expanded[t.id]}
+                          className="mt-1 text-xs font-medium text-blue-700 hover:underline print:hidden"
+                        >
+                          {expanded[t.id] ? "Hide" : "Show"} {t.item_count} item{t.item_count === 1 ? "" : "s"}
+                        </button>
+                      )}
                     </td>
                     <td className="py-2 pr-4">{t.procuring_entity}</td>
                     <td className="py-2 pr-4 whitespace-nowrap">
@@ -482,20 +707,83 @@ export function TendersTab() {
                         {TENDER_STATUS_META[t.status].label}
                       </span>
                       {t.submitted_at && <p className="mt-1 text-xs text-zinc-500">Submitted {fmtDate(t.submitted_at)}</p>}
+                      {t.status === "WON" && (t.delivery_status || t.payment_status) && (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {t.delivery_status && (
+                            <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${DELIVERY_META[t.delivery_status].cls}`}>
+                              {DELIVERY_META[t.delivery_status].label}
+                            </span>
+                          )}
+                          {t.payment_status && (
+                            <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${PAYMENT_META[t.payment_status].cls}`}>
+                              {PAYMENT_META[t.payment_status].label}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </td>
                     <td className="py-2 pr-4">{t.responsible_name ?? "—"}</td>
                     <td className="py-2 print:hidden">
-                      <button type="button" onClick={() => openForm(toForm(t), t.id)} className={smallBtn}>
+                      <button type="button" onClick={() => editTender(t)} className={smallBtn}>
                         Edit
                       </button>
                     </td>
                   </tr>
+                  {expanded[t.id] && (
+                    <tr className="border-b border-zinc-100 bg-zinc-50/60">
+                      <td colSpan={7} className="px-2 py-3">
+                        <TenderItems state={expanded[t.id]} />
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+function TenderItems({ state }: { state: ItemRow[] | "loading" | "error" }) {
+  if (state === "loading") return <p className="text-sm text-zinc-500">Loading items...</p>;
+  if (state === "error") return <p className="text-sm text-red-600">Couldn&apos;t load the items.</p>;
+  const total = state.reduce((s, i) => s + Number(i.total), 0);
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[560px] text-left text-xs">
+        <thead>
+          <tr className="text-zinc-500">
+            <th className="py-1 pr-3">#</th>
+            <th className="py-1 pr-3">Item</th>
+            <th className="py-1 pr-3">Unit</th>
+            <th className="py-1 pr-3 text-right">Qty</th>
+            <th className="py-1 pr-3 text-right">Unit price</th>
+            <th className="py-1 pr-3 text-right">Total</th>
+            <th className="py-1">Remark</th>
+          </tr>
+        </thead>
+        <tbody>
+          {state.map((i) => (
+            <tr key={i.id} className="border-t border-zinc-200">
+              <td className="py-1 pr-3 text-zinc-500">{i.line_no}</td>
+              <td className="py-1 pr-3 text-zinc-900">{i.item}</td>
+              <td className="py-1 pr-3">{i.unit ?? ""}</td>
+              <td className="py-1 pr-3 text-right">{qty(i.quantity)}</td>
+              <td className="py-1 pr-3 text-right whitespace-nowrap">{money(i.unit_price)}</td>
+              <td className="py-1 pr-3 text-right whitespace-nowrap">{money(i.total)}</td>
+              <td className="py-1">{i.remark ?? ""}</td>
+            </tr>
+          ))}
+          <tr className="border-t-2 border-zinc-300 font-semibold">
+            <td colSpan={5} className="py-1.5 pr-3 text-right">Total</td>
+            <td className="py-1.5 pr-3 text-right whitespace-nowrap">{money(total)}</td>
+            <td />
+          </tr>
+        </tbody>
+      </table>
     </div>
   );
 }
