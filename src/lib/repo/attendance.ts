@@ -69,7 +69,8 @@ const SELECT_WITH_NAMES = `
   a.*,
   u.full_name AS staff_name,
   s.staff_number,
-  p.full_name AS patient_name,
+  -- No patient: an office check-in.
+  CASE WHEN a.patient_id IS NULL THEN 'Office' ELSE p.full_name END AS patient_name,
   p.home_lat AS patient_home_lat,
   p.home_lng AS patient_home_lng,
   EXISTS (SELECT 1 FROM staff_attendance_photos ph WHERE ph.attendance_id = a.id) AS has_photo,
@@ -160,7 +161,8 @@ export class AttendanceError extends Error {
  */
 export async function checkIn(input: {
   staffId: string;
-  patientId: string;
+  /** Null: checked in at the office. */
+  patientId: string | null;
   /** Null with noGps: the phone gave no location; the selfie still proves the visit. */
   lat: number | null;
   lng: number | null;
@@ -179,7 +181,7 @@ export async function checkIn(input: {
       [input.staffId]
     );
     const open = await client.query(
-      `SELECT a.id, p.full_name FROM staff_attendance a
+      `SELECT a.id, COALESCE(p.full_name, 'the office') AS full_name FROM staff_attendance a
        LEFT JOIN patients p ON p.id = a.patient_id
        WHERE a.staff_id = $1 AND a.check_out_at IS NULL`,
       [input.staffId]
@@ -190,11 +192,13 @@ export async function checkIn(input: {
         409
       );
     }
-    const home = await client.query<{ home_lat: string | null; home_lng: string | null }>(
-      `SELECT home_lat, home_lng FROM patients WHERE id = $1`,
-      [input.patientId]
-    );
-    const h = home.rows[0];
+    const home = input.patientId
+      ? await client.query<{ home_lat: string | null; home_lng: string | null }>(
+          `SELECT home_lat, home_lng FROM patients WHERE id = $1`,
+          [input.patientId]
+        )
+      : null;
+    const h = home?.rows[0];
     const distance =
       h?.home_lat != null && h?.home_lng != null && input.lat != null && input.lng != null
         ? distanceMeters({ lat: input.lat, lng: input.lng }, { lat: Number(h.home_lat), lng: Number(h.home_lng) })
@@ -302,7 +306,7 @@ export async function listStaffWithoutCheckIn(
     `SELECT s.id AS staff_id, u.full_name, s.profession::text AS profession
      FROM staff s JOIN users u ON u.id = s.user_id
      WHERE u.status = 'APPROVED' AND s.employment_status = 'ACTIVE'
-       AND s.profession NOT IN ('ADMIN_STAFF', 'MARKETING')
+       AND s.profession <> 'ADMIN_STAFF'
        AND NOT EXISTS (SELECT 1 FROM staff_attendance a WHERE a.staff_id = s.id AND a.work_date = $1::date)
      ORDER BY u.full_name`,
     [date]
@@ -338,7 +342,7 @@ export async function getMonthlySummary(
             COUNT(*) FILTER (WHERE a.late_minutes > 0)::text AS late_days,
             COALESCE(SUM(a.late_minutes), 0)::text AS late_minutes,
             COUNT(*) FILTER (WHERE a.check_in_distance_m > $3)::text AS away_check_ins,
-            COUNT(*) FILTER (WHERE a.check_in_distance_m IS NULL)::text AS no_home_check_ins,
+            COUNT(*) FILTER (WHERE a.check_in_distance_m IS NULL AND a.patient_id IS NOT NULL)::text AS no_home_check_ins,
             COUNT(*) FILTER (WHERE a.check_out_at IS NULL OR (a.check_out_lat IS NULL AND a.check_out_no_gps IS NULL))::text AS open_shifts
      FROM staff_attendance a
      JOIN staff s ON s.id = a.staff_id

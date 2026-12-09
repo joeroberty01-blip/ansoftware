@@ -44,8 +44,10 @@ export async function POST(req: Request) {
   const noGpsRaw = form.get("noGps");
   const noGps = typeof noGpsRaw === "string" && NO_GPS_REASONS.includes(noGpsRaw) ? noGpsRaw : null;
 
+  // "OFFICE": arrived at the office, not at a patient (e.g. the Marketing Officer).
+  const atOffice = patientId === "OFFICE";
   if (typeof patientId !== "string" || !patientId) {
-    return NextResponse.json({ error: "Select the patient you've arrived at." }, { status: 400 });
+    return NextResponse.json({ error: "Select the patient you've arrived at, or the office." }, { status: 400 });
   }
   const hasGps = lat != null && lng != null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
   if (!hasGps && !noGps) {
@@ -64,13 +66,15 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "The photo is too large. Please try again." }, { status: 413 });
   }
 
-  const denied = await assertPatientAccess(session, patientId);
-  if (denied) return denied;
+  if (!atOffice) {
+    const denied = await assertPatientAccess(session, patientId);
+    if (denied) return denied;
+  }
 
   try {
     const row = await checkIn({
       staffId: staff.id,
-      patientId,
+      patientId: atOffice ? null : patientId,
       lat: hasGps ? lat : null,
       lng: hasGps ? lng : null,
       accuracyM: hasGps ? accuracy : null,
@@ -83,7 +87,7 @@ export async function POST(req: Request) {
       action: "ATTENDANCE_CHECK_IN",
       entity: "staff_attendance",
       entityId: row.id,
-      meta: { patientId, distanceM: row.check_in_distance_m, lateMinutes: row.late_minutes, noGps: row.check_in_no_gps },
+      meta: { patientId: atOffice ? null : patientId, office: atOffice, distanceM: row.check_in_distance_m, lateMinutes: row.late_minutes, noGps: row.check_in_no_gps },
     }).catch(() => undefined);
     // The place name is looked up after replying, so check-in stays fast.
     after(async () => {

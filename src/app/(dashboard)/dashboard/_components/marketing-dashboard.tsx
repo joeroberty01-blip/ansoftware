@@ -15,6 +15,7 @@ import {
   todayIso,
 } from "../../an-group/_components/ui";
 import { Badge, LEAD_STATUS_META, STRATEGY_STATUS_META } from "../../marketing/_components/labels";
+import { AttendanceCard } from "../../_components/attendance-card";
 
 interface Data {
   fullName: string;
@@ -121,6 +122,9 @@ export function MarketingDashboard() {
           </button>
         </div>
       </div>
+
+      {/* Checks in on arrival at the office, like the rest of the staff. */}
+      <AttendanceCard />
 
       {showExpense && (
         <form onSubmit={addExpense} className={cardClass}>

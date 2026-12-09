@@ -235,6 +235,8 @@ export function AttendanceCard() {
       setLoadFailed(false);
       setData(json);
       if (json.now) setClockOffset(json.now - Date.now());
+      // No patients (e.g. the Marketing Officer): the office is the only choice.
+      if (json.patients?.length === 0) setPatientId((p) => p || "OFFICE");
       if (json.patients?.length === 1) setPatientId((p) => p || json.patients![0].id);
     } catch {
       setLoadFailed(true);
@@ -275,7 +277,7 @@ export function AttendanceCard() {
 
   // Location already allowed: start looking as soon as the card opens, so
   // it is ready by the time the selfie is taken. Already refused: say so now.
-  const needsCheckIn = !!data?.staff && !data.open && (data.patients?.length ?? 0) > 0;
+  const needsCheckIn = !!data?.staff && !data.open;
   const autoStarted = useRef(false);
   useEffect(() => {
     if (!needsCheckIn || autoStarted.current) return;
@@ -381,7 +383,7 @@ export function AttendanceCard() {
       }
       const stamped = await stampPhoto(taken.photo, [
         stampTime(taken.at),
-        patients.find((x) => x.id === patientId)?.full_name ?? "",
+        patientId === "OFFICE" ? "Office" : patients.find((x) => x.id === patientId)?.full_name ?? "",
         pos
           ? `${pos.lat.toFixed(5)}, ${pos.lng.toFixed(5)} (±${Math.round(pos.accuracy)} m)`
           : `No GPS: ${NO_GPS_LABEL[noGps ?? "unavailable"]}`,
@@ -538,20 +540,17 @@ export function AttendanceCard() {
             )}
           </div>
         </div>
-      ) : patients.length === 0 ? (
-        <p className="mt-3 text-sm text-zinc-600">
-          You haven't been assigned any patient yet. Ask the Admin to assign you a patient.
-        </p>
       ) : (
         <div className="mt-3 flex flex-col gap-3">
           <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600">
-            Which patient have you arrived at?
+            {patients.length > 0 ? "Where have you arrived?" : "Check in when you arrive at the office"}
             <select
               value={patientId}
               onChange={(e) => setPatientId(e.target.value)}
               className="rounded-lg border border-zinc-300 px-3 py-2.5 text-base sm:text-sm"
             >
-              <option value="">-- select patient --</option>
+              <option value="">{patients.length > 0 ? "-- select patient or office --" : "-- select --"}</option>
+              <option value="OFFICE">At the office</option>
               {patients.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.full_name}
@@ -628,7 +627,9 @@ export function AttendanceCard() {
             <p className="text-xs text-zinc-500">
               {patientId
                 ? "Your selfie, location and time are saved together, at once."
-                : "Choose the patient first."}
+                : patients.length > 0
+                  ? "Choose the patient or the office first."
+                  : "Choose \"At the office\" first."}
             </p>
           )}
 
