@@ -12,6 +12,7 @@ import {
   MapPinned,
   Package,
   BarChart3,
+  ClipboardList,
   FileText,
   FileSpreadsheet,
   Megaphone,
@@ -165,6 +166,12 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/marketing/visits",
     icon: BarChart3,
     area: "marketing",
+    group: "other",
+  },
+  {
+    label: "Work Reports",
+    href: "/work-reports",
+    icon: ClipboardList,
     group: "other",
   },
   {

@@ -43,6 +43,8 @@ const PROTECTED_PREFIXES = [
   "/an-group",
   "/api/an-group",
   "/growth-plan",
+  "/work-reports",
+  "/api/work-reports",
 ];
 
 const ADMIN_ONLY_PREFIXES = [
@@ -166,5 +168,8 @@ export const config = {
     "/api/part-time-visits/:path*",
     "/an-group/:path*",
     "/api/an-group/:path*",
+    "/growth-plan/:path*",
+    "/work-reports/:path*",
+    "/api/work-reports/:path*",
   ],
 };
