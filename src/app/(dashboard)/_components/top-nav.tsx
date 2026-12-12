@@ -84,9 +84,29 @@ export function TopNav({
         </Link>
       )}
 
+      {items
+        .filter((i) => i.topBar)
+        .map((item) => {
+          const href = hrefOf(item, role);
+          return (
+            <Link
+              key={href}
+              href={href}
+              className={`flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition-colors ${
+                isActivePath(href)
+                  ? "bg-brand-blue text-white"
+                  : "text-zinc-600 hover:bg-brand-blue-light hover:text-brand-blue"
+              }`}
+            >
+              <item.icon className="h-[18px] w-[18px]" />
+              {item.label}
+            </Link>
+          );
+        })}
+
       {GROUP_ORDER.map((group) => {
         const groupItems = items.filter(
-          (i) => i.group === group.key && i.href !== "/dashboard"
+          (i) => i.group === group.key && i.href !== "/dashboard" && !i.topBar
         );
         if (groupItems.length === 0) return null;
         const groupBadge = groupItems.reduce(

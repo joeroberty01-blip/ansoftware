@@ -34,6 +34,8 @@ export interface NavItem {
   href: string | ((role: UserRole) => string);
   icon: LucideIcon;
   hideForStaff?: boolean;
+  /** Its own button in the desktop top bar, next to Dashboard (not inside a menu). */
+  topBar?: boolean;
   /** Clinical = patient care pages; billing = invoices/receipts. */
   area?: "clinical" | "billing" | "marketing";
   /** Admin and the Chief C.O only. */
@@ -170,6 +172,7 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/growth-plan",
     icon: TrendingUp,
     hideForStaff: true,
+    topBar: true,
     group: "other",
   },
   {
