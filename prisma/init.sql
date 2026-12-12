@@ -344,6 +344,15 @@ CREATE TABLE staff_documents (
   created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+CREATE TABLE staff_document_files (
+  document_id TEXT PRIMARY KEY REFERENCES staff_documents(id) ON DELETE CASCADE,
+  data        BYTEA NOT NULL,
+  mime_type   TEXT NOT NULL,
+  file_name   TEXT,
+  file_size   INT,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- ================= HOME VISITS =================
 CREATE TABLE home_visits (
   id                TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,

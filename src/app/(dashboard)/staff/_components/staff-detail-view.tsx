@@ -244,6 +244,10 @@ export function StaffDetailView({
       setDocError("Choose a file and enter the document name.");
       return;
     }
+    if (file.size > 4 * 1024 * 1024) {
+      setDocError("The file is bigger than 4MB. Take a smaller photo or compress the PDF.");
+      return;
+    }
     setDocError(null);
     setUploadingDoc(true);
     try {
@@ -1149,7 +1153,7 @@ export function StaffDetailView({
               ))}
             </ul>
           )}
-          {viewerIsAdmin && (
+          {(viewerIsAdmin || isOwnProfile) && (
             <form onSubmit={onUploadDocument} className="mt-3 flex flex-col gap-2 border-t border-zinc-100 pt-3">
               <input
                 value={docTitle}
@@ -1174,6 +1178,7 @@ export function StaffDetailView({
                 accept="image/jpeg,image/png,image/webp,application/pdf"
                 className="text-xs"
               />
+              <p className="text-[11px] text-zinc-400">PDF or photo (JPEG, PNG, WEBP), up to 4MB.</p>
               {docError && <p className="text-xs text-red-600">{docError}</p>}
               <button
                 type="submit"

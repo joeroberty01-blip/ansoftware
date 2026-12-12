@@ -1,4 +1,4 @@
-import { query, queryOne } from "../db";
+import { query, queryOne, withTransaction } from "../db";
 
 export interface StaffDocumentRow {
   id: string;
@@ -34,6 +34,51 @@ export async function addStaffDocument(input: {
   );
   if (!row) throw new Error("Could not upload the document");
   return row;
+}
+
+/**
+ * Saves the document and its file together, in one transaction. The file is
+ * kept in the database and served by /api/staff/[id]/documents/[docId]/file.
+ */
+export async function addStaffDocumentWithFile(input: {
+  id: string;
+  staffId: string;
+  title: string;
+  documentType: string;
+  uploadedById: string;
+  data: Buffer;
+  mimeType: string;
+  fileName: string;
+}): Promise<StaffDocumentRow> {
+  return withTransaction(async (client) => {
+    const fileUrl = `/api/staff/${input.staffId}/documents/${input.id}/file`;
+    const res = await client.query<StaffDocumentRow>(
+      `INSERT INTO staff_documents (id, staff_id, title, document_type, file_url, uploaded_by_id)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING *`,
+      [input.id, input.staffId, input.title, input.documentType, fileUrl, input.uploadedById]
+    );
+    await client.query(
+      `INSERT INTO staff_document_files (document_id, data, mime_type, file_name, file_size)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [input.id, input.data, input.mimeType, input.fileName, input.data.length]
+    );
+    return res.rows[0];
+  });
+}
+
+export async function getStaffDocumentFile(
+  staffId: string,
+  docId: string
+): Promise<{ title: string; data: Buffer; mimeType: string; fileName: string | null } | null> {
+  const row = await queryOne<{ title: string; data: Buffer; mime_type: string; file_name: string | null }>(
+    `SELECT d.title, f.data, f.mime_type, f.file_name
+       FROM staff_documents d
+       JOIN staff_document_files f ON f.document_id = d.id
+      WHERE d.id = $1 AND d.staff_id = $2`,
+    [docId, staffId]
+  );
+  return row ? { title: row.title, data: row.data, mimeType: row.mime_type, fileName: row.file_name } : null;
 }
 
 export async function deleteStaffDocument(id: string): Promise<boolean> {

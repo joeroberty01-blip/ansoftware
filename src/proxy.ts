@@ -73,6 +73,7 @@ const ID_CARD_ROUTE = /^\/api\/staff\/[^/]+\/id-card$/;
 const STAFF_SELF_ACCESS_ROUTES = [
   /^\/api\/staff\/[^/]+\/documents$/,
   /^\/api\/staff\/[^/]+\/documents\/[^/]+$/,
+  /^\/api\/staff\/[^/]+\/documents\/[^/]+\/file$/,
   /^\/api\/staff\/[^/]+\/summary$/,
 ];
 
