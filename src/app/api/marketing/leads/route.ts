@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
+import { alertNewLead } from "@/lib/admin-alerts";
 import { logAudit } from "@/lib/audit";
 import { badRequest, readBody, requireMarketing } from "@/lib/marketing-access";
 import { leadSchema } from "@/lib/validation/marketing-workspace";
@@ -20,5 +21,6 @@ export async function POST(req: Request) {
   if (!parsed.success) return badRequest(parsed.error.issues[0]?.message ?? "Invalid data");
   const id = await createLead(parsed.data, session.id);
   await logAudit({ userId: session.id, action: "MARKETING_LEAD_CREATED", entity: "marketing_lead", entityId: id, meta: { source: parsed.data.source } });
+  after(() => alertNewLead({ id, ...parsed.data }, session.id));
   return NextResponse.json({ id }, { status: 201 });
 }

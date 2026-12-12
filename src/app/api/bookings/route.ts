@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
+import { alertNewBooking } from "@/lib/admin-alerts";
 import type { NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { createBookingSchema } from "@/lib/validation/bookings";
@@ -53,5 +54,6 @@ export async function POST(req: NextRequest) {
     nextFollowUpDate: d.nextFollowUpDate ? d.nextFollowUpDate : null,
   });
 
+  after(() => alertNewBooking(booking, session.id));
   return NextResponse.json({ booking }, { status: 201 });
 }

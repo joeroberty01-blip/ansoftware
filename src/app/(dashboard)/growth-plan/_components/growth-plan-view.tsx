@@ -35,7 +35,7 @@ import {
   savePlan,
   type Impact,
   type PlanState,
-} from "./plan-data";
+} from "@/lib/growth-plan";
 
 const inputClass =
   "w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-brand-blue focus:outline-none";
