@@ -33,6 +33,7 @@ export const NO_GPS_LABEL: Record<string, string> = {
   dismissed: "location not allowed",
   unavailable: "no GPS signal",
   unsupported: "browser without GPS",
+  slow: "GPS too slow, skipped",
 };
 export const NO_GPS_REASONS = Object.keys(NO_GPS_LABEL);
 
