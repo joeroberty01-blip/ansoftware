@@ -23,6 +23,7 @@ import {
   Lightbulb,
   UserPlus,
   Phone,
+  TrendingUp,
   type LucideIcon,
 } from "@/components/icons";
 import type { UserRole } from "@/lib/types";
@@ -162,6 +163,13 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/marketing/visits",
     icon: BarChart3,
     area: "marketing",
+    group: "other",
+  },
+  {
+    label: "Growth Plan 2027",
+    href: "/growth-plan",
+    icon: TrendingUp,
+    hideForStaff: true,
     group: "other",
   },
   {

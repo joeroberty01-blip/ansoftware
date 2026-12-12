@@ -42,6 +42,8 @@ const PROTECTED_PREFIXES = [
   "/api/part-time-visits",
   "/an-group",
   "/api/an-group",
+  "/growth-plan",
+  "/api/growth-plan",
 ];
 
 const ADMIN_ONLY_PREFIXES = [
@@ -55,6 +57,8 @@ const ADMIN_ONLY_PREFIXES = [
   "/expenses",
   "/api/bills",
   "/attendance",
+  "/growth-plan",
+  "/api/growth-plan",
 ];
 // /marketing, /api/marketing, /an-group and /api/an-group are Admin or
 // Marketing Officer: the profession isn't in the session token, so those
