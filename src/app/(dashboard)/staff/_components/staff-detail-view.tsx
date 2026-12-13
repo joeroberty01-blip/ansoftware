@@ -13,6 +13,7 @@ import {
   CalendarDays,
 } from "@/components/icons";
 import { relativeDays } from "@/lib/date-utils";
+import { calculatePayroll } from "@/lib/payroll/calculate";
 import { AttendanceTab } from "./attendance-tab";
 
 interface Staff {
@@ -425,12 +426,21 @@ export function StaffDetailView({
   const [payMethod, setPayMethod] = useState("MPESA");
   const [payReference, setPayReference] = useState("");
   const [payAccount, setPayAccount] = useState("");
+  // Rewrite this month's salary at payment (Admin): null = pay as generated.
+  const [payEdit, setPayEdit] = useState<{
+    baseSalary: string;
+    allowances: string;
+    otherDeductions: string;
+    applyNssf: boolean;
+    reason: string;
+  } | null>(null);
 
   const openPayForm = (payrollId: string) => {
     setPayrollError(null);
     setPayMethod("MPESA");
     setPayReference("");
     setPayAccount("");
+    setPayEdit(null);
     setPayFormId(payrollId);
   };
 
@@ -448,6 +458,7 @@ export function StaffDetailView({
           paymentMethod: payMethod,
           paymentReference: payReference,
           paymentAccount: payAccount,
+          ...(payEdit ? { edit: payEdit } : {}),
         }),
       });
       const json = await res.json();
@@ -1387,6 +1398,96 @@ export function StaffDetailView({
                 })()}
                 . The amount will be added to Expenses automatically.
               </p>
+              {(() => {
+                const target = payrolls.find((x) => x.id === payFormId);
+                if (!target) return null;
+                if (!payEdit) {
+                  return (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPayEdit({
+                          baseSalary: String(Number(target.base_salary)),
+                          allowances: String(Number(target.allowances)),
+                          otherDeductions: String(Number(target.other_deductions)),
+                          applyNssf: Number(target.nssf_deduction) > 0,
+                          reason: "",
+                        })
+                      }
+                      className="col-span-full justify-self-start text-sm font-semibold text-brand-blue underline"
+                    >
+                      Edit salary for this month
+                    </button>
+                  );
+                }
+                const valid = [payEdit.baseSalary, payEdit.allowances, payEdit.otherDeductions].every((v) =>
+                  /^\d+(\.\d{1,2})?$/.test(v.trim())
+                );
+                const calc = valid
+                  ? calculatePayroll({
+                      baseSalary: payEdit.baseSalary.trim(),
+                      allowances: payEdit.allowances.trim(),
+                      otherDeductions: payEdit.otherDeductions.trim(),
+                      applyNssf: payEdit.applyNssf,
+                    })
+                  : null;
+                const field = (key: "baseSalary" | "allowances" | "otherDeductions", label: string) => (
+                  <label className="flex flex-col gap-1 text-xs font-medium text-zinc-600">
+                    {label} (TZS)
+                    <input
+                      inputMode="decimal"
+                      value={payEdit[key]}
+                      onChange={(e) => setPayEdit({ ...payEdit, [key]: e.target.value.replace(/,/g, "") })}
+                      className="rounded border border-zinc-300 bg-white px-2 py-1.5 text-sm"
+                    />
+                  </label>
+                );
+                return (
+                  <div className="col-span-full grid grid-cols-1 gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <p className="col-span-full text-xs font-semibold text-amber-900">
+                      Editing this month&apos;s salary only. The staff profile&apos;s salary stays the same.
+                    </p>
+                    {field("baseSalary", "Basic salary")}
+                    {field("allowances", "Allowances")}
+                    {field("otherDeductions", "Other deductions")}
+                    <label className="flex items-center gap-2 self-end pb-2 text-sm text-zinc-700">
+                      <input
+                        type="checkbox"
+                        checked={payEdit.applyNssf}
+                        onChange={(e) => setPayEdit({ ...payEdit, applyNssf: e.target.checked })}
+                      />
+                      Deduct NSSF (10%)
+                    </label>
+                    <input
+                      value={payEdit.reason}
+                      onChange={(e) => setPayEdit({ ...payEdit, reason: e.target.value })}
+                      placeholder="Reason for the change (required), e.g. 5 days unpaid leave"
+                      className="col-span-full rounded border border-zinc-300 bg-white px-2 py-1.5 text-sm"
+                    />
+                    <p className="col-span-full text-sm text-zinc-800">
+                      {calc ? (
+                        <>
+                          Gross TZS {fmt(calc.grossPay)} − NSSF {fmt(calc.nssfDeduction)} − PAYE{" "}
+                          {fmt(calc.payeDeduction)} − other {fmt(calc.otherDeductions)} ={" "}
+                          <span className={`font-semibold ${calc.netPay.startsWith("-") ? "text-red-700" : "text-zinc-900"}`}>
+                            net TZS {fmt(calc.netPay)}
+                          </span>{" "}
+                          <span className="text-zinc-500">(was {fmt(target.net_pay)})</span>
+                        </>
+                      ) : (
+                        <span className="text-red-700">Enter amounts as numbers, e.g. 450000.</span>
+                      )}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setPayEdit(null)}
+                      className="col-span-full justify-self-start text-xs font-semibold text-zinc-600 underline"
+                    >
+                      Undo changes, pay as generated
+                    </button>
+                  </div>
+                );
+              })()}
               <select
                 value={payMethod}
                 onChange={(e) => setPayMethod(e.target.value)}
@@ -1420,7 +1521,7 @@ export function StaffDetailView({
                   disabled={payingId === payFormId}
                   className="rounded bg-brand-blue px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-blue-dark disabled:opacity-50"
                 >
-                  {payingId === payFormId ? "Paying..." : "Confirm Payment"}
+                  {payingId === payFormId ? "Paying..." : payEdit ? "Save changes and pay" : "Confirm Payment"}
                 </button>
                 <button
                   type="button"
