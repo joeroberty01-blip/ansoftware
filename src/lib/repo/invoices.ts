@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import { VAT_RATE_PERCENT } from "../vat";
+import type { PoolClient } from "pg";
 import { query, queryOne, withTransaction } from "../db";
 import { logAudit } from "../audit";
 import type { InvoiceItemRow, InvoiceRow, PaymentRow } from "../types";
@@ -44,7 +45,7 @@ interface CreateInvoiceItemInput {
   unitPrice: string;
 }
 
-interface CreateInvoiceInput {
+export interface CreateInvoiceInput {
   docType: DocType;
   documentNumber: string | null;
   issueDate: string | null;
@@ -93,6 +94,17 @@ async function nextDocumentNumber(
 export async function createInvoiceWithItems(
   input: CreateInvoiceInput
 ): Promise<InvoiceWithItems> {
+  return withTransaction((client) => insertInvoiceWithItems(client, input));
+}
+
+/**
+ * The same, inside a transaction the caller already holds (automatic
+ * invoicing creates the invoice and moves the schedule on together).
+ */
+export async function insertInvoiceWithItems(
+  client: PoolClient,
+  input: CreateInvoiceInput
+): Promise<InvoiceWithItems> {
   const itemTotals = input.items.map((item) =>
     new Decimal(item.quantity).times(item.unitPrice).toFixed(2)
   );
@@ -104,7 +116,7 @@ export async function createInvoiceWithItems(
     : "0.00";
   const totalAmount = new Decimal(subtotal).plus(taxAmount).toFixed(2);
 
-  return withTransaction(async (client) => {
+  {
     const documentNumber =
       input.documentNumber ?? (await nextDocumentNumber(client, input.docType));
 
@@ -166,7 +178,7 @@ export async function createInvoiceWithItems(
     }
 
     return { ...invoice, items };
-  });
+  }
 }
 
 export async function listInvoices(filters: {

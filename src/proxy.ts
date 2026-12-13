@@ -45,6 +45,7 @@ const PROTECTED_PREFIXES = [
   "/growth-plan",
   "/work-reports",
   "/api/work-reports",
+  "/api/billing-schedules",
 ];
 
 const ADMIN_ONLY_PREFIXES = [
@@ -171,5 +172,6 @@ export const config = {
     "/growth-plan/:path*",
     "/work-reports/:path*",
     "/api/work-reports/:path*",
+    "/api/billing-schedules/:path*",
   ],
 };

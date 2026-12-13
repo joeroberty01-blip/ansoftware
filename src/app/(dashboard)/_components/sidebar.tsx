@@ -105,6 +105,13 @@ export const NAV_ITEMS: NavItem[] = [
     group: "billing",
   },
   {
+    label: "Auto Invoicing",
+    href: "/billing/auto",
+    icon: Repeat,
+    area: "billing",
+    group: "billing",
+  },
+  {
     label: "Receipts",
     href: "/receipts",
     icon: Banknote,

@@ -3,6 +3,7 @@
 import { PaymentStatusBadge } from "../../_components/status-badge";
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import { invoiceWhatsApp, whatsappLink } from "@/lib/invoice-messages";
 
 interface InvoiceItem {
   id: string;
@@ -67,6 +68,7 @@ export default function BillingDetailPage() {
   const id = params.id;
 
   const [invoice, setInvoice] = useState<InvoiceDetail | null>(null);
+  const [paymentInstructions, setPaymentInstructions] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState("CASH");
@@ -83,6 +85,7 @@ export default function BillingDetailPage() {
     const res = await fetch(`/api/invoices/${id}`);
     const json = await res.json();
     setInvoice(json.invoice ?? null);
+    setPaymentInstructions(json.paymentInstructions ?? null);
     setLoading(false);
   }, [id]);
 
@@ -210,6 +213,29 @@ export default function BillingDetailPage() {
             >
               {converting ? "Converting..." : convertLabel}
             </button>
+          )}
+          {PAYABLE_TYPES.includes(invoice.doc_type) && invoice.payment_status !== "CANCELLED" && (
+            <a
+              href={whatsappLink(
+                invoice.client_phone,
+                invoiceWhatsApp({
+                  documentNumber: invoice.document_number,
+                  clientName: invoice.client_name,
+                  items: invoice.items.map((i) => ({ description: i.description, total: i.total })),
+                  totalAmount: invoice.total_amount,
+                  dueDate: invoice.due_date
+                    ? new Date(invoice.due_date).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Dar_es_Salaam" })
+                    : null,
+                  windowLabel: null,
+                  paymentInstructions,
+                })
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-lg bg-green-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-green-700"
+            >
+              Send on WhatsApp
+            </a>
           )}
           <a
             href={`/print/invoices/${invoice.id}`}
