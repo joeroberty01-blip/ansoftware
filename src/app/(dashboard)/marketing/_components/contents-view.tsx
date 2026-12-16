@@ -9,9 +9,11 @@ export interface ContentItem {
   category: string;
   title: string;
   caption: string;
+  video?: string;
 }
 
 const BASE = "/marketing-contents";
+const VIDEO_BASE = "/marketing-videos";
 const ZIP = "/afya-nyumbani-posta-100.zip";
 
 /** The 100 ready posters: view, copy the caption, download one or all. */
@@ -50,7 +52,7 @@ export function ContentsView({ items }: { items: ContentItem[] }) {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-zinc-900">Contents</h1>
           <p className="mt-1 text-sm text-zinc-600">
-            {items.length} ready posters with their captions. Copy the caption, download the picture and post.
+            {items.length} ready posters with their captions, as a picture and as a short video. Copy the caption, download and post.
           </p>
         </div>
         <a
@@ -119,8 +121,13 @@ export function ContentsView({ items }: { items: ContentItem[] }) {
                 {copied === item.no ? "Copied ✓" : "Copy caption"}
               </button>
               <a href={`${BASE}/${item.file}`} download={item.file} className={smallBtn}>
-                Download
+                Picture
               </a>
+              {item.video && (
+                <a href={`${VIDEO_BASE}/${item.video}`} download={item.video} className={smallBtn}>
+                  Video
+                </a>
+              )}
             </div>
           </div>
         ))}
@@ -138,12 +145,27 @@ export function ContentsView({ items }: { items: ContentItem[] }) {
             className="flex max-h-[92vh] w-full max-w-4xl flex-col gap-4 overflow-auto rounded-xl bg-white p-4 shadow-xl md:flex-row"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={`${BASE}/${open.file}`}
-              alt={open.title}
-              className="w-full rounded-lg border border-zinc-100 md:w-1/2"
-            />
+            {open.video ? (
+              <video
+                key={open.video}
+                src={`${VIDEO_BASE}/${open.video}`}
+                poster={`${BASE}/${open.file}`}
+                autoPlay
+                muted
+                loop
+                playsInline
+                controls
+                aria-label={open.title}
+                className="w-full rounded-lg border border-zinc-100 md:w-1/2"
+              />
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={`${BASE}/${open.file}`}
+                alt={open.title}
+                className="w-full rounded-lg border border-zinc-100 md:w-1/2"
+              />
+            )}
             <div className="flex flex-1 flex-col gap-3">
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -167,6 +189,11 @@ export function ContentsView({ items }: { items: ContentItem[] }) {
                 <a href={`${BASE}/${open.file}`} download={open.file} className={smallBtn}>
                   Download picture
                 </a>
+                {open.video && (
+                  <a href={`${VIDEO_BASE}/${open.video}`} download={open.video} className={smallBtn}>
+                    Download video
+                  </a>
+                )}
               </div>
             </div>
           </div>
