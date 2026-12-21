@@ -6,7 +6,7 @@ export type StampShape = "round" | "rect";
 export type StampLook = "clean" | "ink";
 export type StampName = `${StampShape}-${StampLook}`;
 export type SignatureName = "sig-jr" | "sig-ef";
-export type ArtName = StampName | SignatureName;
+export type ArtName = StampName | `${StampName}-dated` | SignatureName;
 export type PageTarget = "current" | "all" | "first" | "last";
 
 export const stampName = (shape: StampShape, look: StampLook): StampName => `${shape}-${look}`;
@@ -71,60 +71,44 @@ export function formatStampDate(iso: string): string | null {
 
 const DATE_RED = "#d11a1a";
 
-/** The stamp with a red, boxed date line underneath it. */
-export async function withDate(art: StampArt, text: string): Promise<StampArt> {
+/** Where the date goes on the "-dated" artwork, as fractions of its width / height. */
+const DATE_SLOT: Record<StampShape, { cx: number; cy: number; maxWidth: number; font: number }> = {
+  round: { cx: 0.5, cy: 0.589, maxWidth: 0.5, font: 0.075 },
+  rect: { cx: 0.5, cy: 0.762, maxWidth: 0.7, font: 0.09 },
+};
+
+/** The stamp's empty date window ("<name>-dated" artwork) with the date written into it in red. */
+export async function withDate(template: StampArt, text: string, shape: StampShape): Promise<StampArt> {
   const picture = new Image();
-  picture.src = art.url;
+  picture.src = template.url;
   await picture.decode();
 
-  let fontSize = Math.round(art.width * 0.1);
-  const font = (px: number) => `700 ${px}px Arial, Helvetica, sans-serif`;
-  const probe = document.createElement("canvas").getContext("2d");
-  if (!probe) throw new Error("Your browser could not prepare the date.");
-  probe.font = font(fontSize);
-  while (probe.measureText(text).width > art.width * 0.78 && fontSize > 20) {
-    fontSize -= 4;
-    probe.font = font(fontSize);
-  }
-  const textWidth = probe.measureText(text).width;
-  const stroke = Math.max(4, Math.round(fontSize * 0.07));
-  const padX = Math.round(fontSize * 0.45);
-  const padY = Math.round(fontSize * 0.3);
-  const gap = Math.round(art.width * 0.035);
-  const boxW = Math.round(textWidth + padX * 2);
-  const boxH = Math.round(fontSize + padY * 2);
-
+  const slot = DATE_SLOT[shape];
   const canvas = document.createElement("canvas");
-  canvas.width = art.width;
-  canvas.height = art.height + gap + boxH + stroke;
+  canvas.width = template.width;
+  canvas.height = template.height;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Your browser could not prepare the date.");
-  ctx.drawImage(picture, 0, 0, art.width, art.height);
+  ctx.drawImage(picture, 0, 0, template.width, template.height);
 
-  const x = (art.width - boxW) / 2;
-  const y = art.height + gap + stroke / 2;
-  const r = boxH * 0.22;
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + boxW, y, x + boxW, y + boxH, r);
-  ctx.arcTo(x + boxW, y + boxH, x, y + boxH, r);
-  ctx.arcTo(x, y + boxH, x, y, r);
-  ctx.arcTo(x, y, x + boxW, y, r);
-  ctx.closePath();
-  ctx.lineWidth = stroke;
-  ctx.strokeStyle = DATE_RED;
-  ctx.stroke();
+  let size = Math.round(template.width * slot.font);
+  const font = (px: number) => `700 ${px}px Arial, Helvetica, sans-serif`;
+  ctx.font = font(size);
+  while (ctx.measureText(text).width > template.width * slot.maxWidth && size > 12) {
+    size -= 2;
+    ctx.font = font(size);
+  }
   ctx.fillStyle = DATE_RED;
-  ctx.font = font(fontSize);
+  ctx.globalAlpha = 0.93;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(text, art.width / 2, y + boxH / 2 + fontSize * 0.04);
+  ctx.fillText(text, template.width * slot.cx, template.height * slot.cy + size * 0.04);
 
   const blob = await new Promise<Blob>((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Could not prepare the date."))), "image/png")
   );
   return {
-    name: art.name,
+    name: template.name.replace(/-dated$/, "") as ArtName,
     bytes: new Uint8Array(await blob.arrayBuffer()),
     url: URL.createObjectURL(blob),
     width: canvas.width,

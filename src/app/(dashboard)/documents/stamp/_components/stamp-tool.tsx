@@ -108,42 +108,48 @@ export function StampTool() {
     };
   }, [shape, look]);
 
-  // load a signature the first time it is switched on
+  // artwork that is fetched on demand: signatures, and the stamp's date-window template
+  const ensure = useCallback((name: ArtName) => {
+    if (asked.current.has(name)) return;
+    asked.current.add(name);
+    fetchStamp(name)
+      .then((art) => setArts((a) => ({ ...a, [name]: art })))
+      .catch(() => {
+        asked.current.delete(name);
+        setError("Could not load the stamp artwork. Please refresh the page.");
+      });
+  }, []);
   useEffect(() => {
-    for (const s of SIGNERS) {
-      if (!signOn[s.id] || asked.current.has(s.art)) continue;
-      asked.current.add(s.art);
-      fetchStamp(s.art)
-        .then((art) => setArts((a) => ({ ...a, [s.art]: art })))
-        .catch(() => {
-          asked.current.delete(s.art);
-          setError("Could not load the signature. Please refresh the page.");
-        });
-    }
-  }, [signOn]);
+    for (const s of SIGNERS) if (signOn[s.id]) ensure(s.art);
+  }, [signOn, ensure]);
 
-  // the stamp with the red date line under it
+  // the stamp with the date written inside it, in red
   const dateText = useDate ? formatStampDate(date) : null;
+  const datedName = `${stampName(shape, look)}-dated` as ArtName;
   useEffect(() => {
-    if (!stamp || !dateText) return;
+    if (dateText) ensure(datedName);
+  }, [dateText, datedName, ensure]);
+  const template = arts[datedName];
+  useEffect(() => {
+    if (!template || !dateText) return;
     let live = true;
     let made: StampArt | null = null;
-    withDate(stamp, dateText)
+    withDate(template, dateText, shape)
       .then((art) => {
         if (!live) {
           URL.revokeObjectURL(art.url);
           return;
         }
         made = art;
-        setDated({ key: `${stamp.name}|${dateText}`, art });
+        setDated({ key: `${datedName}|${dateText}`, art });
       })
       .catch(() => live && setError("Could not add the date to the stamp."));
     return () => {
       live = false;
       if (made) URL.revokeObjectURL(made.url);
     };
-  }, [stamp, dateText]);
-  const shown = stamp && dateText && dated?.key === `${stamp.name}|${dateText}` ? dated.art : stamp;
+  }, [template, dateText, datedName, shape]);
+  const shown = stamp && dateText && dated?.key === `${datedName}|${dateText}` ? dated.art : stamp;
 
   // everything that is switched on, ready to be drawn
   const signers = SIGNERS.filter((s) => signOn[s.id]);

@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { SIGNATURE_PNG_BASE64, STAMP_PNG_BASE64 } from "@/lib/stamp-assets";
+import { SIGNATURE_PNG_BASE64, STAMP_DATED_PNG_BASE64, STAMP_PNG_BASE64 } from "@/lib/stamp-assets";
 
-const ART: Record<string, string> = { ...STAMP_PNG_BASE64, ...SIGNATURE_PNG_BASE64 };
+const ART: Record<string, string> = {
+  ...STAMP_PNG_BASE64,
+  ...SIGNATURE_PNG_BASE64,
+  ...Object.fromEntries(Object.entries(STAMP_DATED_PNG_BASE64).map(([name, png]) => [`${name}-dated`, png])),
+};
 
 // The company stamp and the two signatures. Only a signed-in Admin may fetch it; the browser
 // then applies it to the document on the Admin's own device.
