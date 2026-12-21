@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { assertBillingAccess } from "@/lib/permissions";
 import { getInvoiceDetail } from "@/lib/repo/invoices";
+import { getPaymentInstructions } from "@/lib/repo/billing-schedules";
 
 export async function GET(
   _req: Request,
@@ -26,5 +27,5 @@ export async function GET(
     );
   }
 
-  return NextResponse.json({ invoice });
+  return NextResponse.json({ invoice, paymentInstructions: await getPaymentInstructions() });
 }

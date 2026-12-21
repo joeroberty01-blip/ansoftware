@@ -12,6 +12,7 @@ import {
   MapPinned,
   Package,
   BarChart3,
+  ClipboardList,
   FileText,
   FileSpreadsheet,
   Megaphone,
@@ -19,9 +20,11 @@ import {
   Repeat,
   UserCheck,
   Briefcase,
+  Camera,
   Lightbulb,
   UserPlus,
   Phone,
+  TrendingUp,
   type LucideIcon,
 } from "@/components/icons";
 import type { UserRole } from "@/lib/types";
@@ -32,6 +35,8 @@ export interface NavItem {
   href: string | ((role: UserRole) => string);
   icon: LucideIcon;
   hideForStaff?: boolean;
+  /** Its own button in the desktop top bar, next to Dashboard (not inside a menu). */
+  topBar?: boolean;
   /** Clinical = patient care pages; billing = invoices/receipts. */
   area?: "clinical" | "billing" | "marketing";
   /** Admin and the Chief C.O only. */
@@ -93,6 +98,13 @@ export const NAV_ITEMS: NavItem[] = [
     group: "billing",
   },
   {
+    label: "Auto Invoicing",
+    href: "/billing/auto",
+    icon: Repeat,
+    area: "billing",
+    group: "billing",
+  },
+  {
     label: "Receipts",
     href: "/receipts",
     icon: Banknote,
@@ -128,6 +140,13 @@ export const NAV_ITEMS: NavItem[] = [
     group: "other",
   },
   {
+    label: "Contents",
+    href: "/marketing/contents",
+    icon: Camera,
+    area: "marketing",
+    group: "other",
+  },
+  {
     label: "AN Group",
     href: "/an-group",
     icon: Briefcase,
@@ -154,6 +173,20 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/marketing/visits",
     icon: BarChart3,
     area: "marketing",
+    group: "other",
+  },
+  {
+    label: "Work Reports",
+    href: "/work-reports",
+    icon: ClipboardList,
+    group: "other",
+  },
+  {
+    label: "Growth Plan 2027",
+    href: "/growth-plan",
+    icon: TrendingUp,
+    hideForStaff: true,
+    topBar: true,
     group: "other",
   },
   {

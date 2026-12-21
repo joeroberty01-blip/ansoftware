@@ -1,19 +1,19 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { NextResponse } from "next/server";
-import { put } from "@vercel/blob";
 import { getCurrentUser } from "@/lib/auth";
 import { getStaffById } from "@/lib/repo/staff";
-import { listStaffDocuments, addStaffDocument } from "@/lib/repo/staff-documents";
+import { listStaffDocuments, addStaffDocumentWithFile } from "@/lib/repo/staff-documents";
 
-const ALLOWED_TYPES: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-  "application/pdf": "pdf",
-};
-const MAX_SIZE = 10 * 1024 * 1024;
+const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
+// Vercel refuses request bodies over 4.5MB, so stay safely under it.
+const MAX_SIZE = 4 * 1024 * 1024;
+
+/** Admins see every staff member's documents; staff see only their own. */
+async function canAccess(session: { id: string; role: string }, staffId: string) {
+  const staff = await getStaffById(staffId);
+  if (!staff) return { staff: null, allowed: false };
+  return { staff, allowed: session.role === "ADMIN" || staff.user_id === session.id };
+}
 
 export async function GET(
   _req: Request,
@@ -21,18 +21,13 @@ export async function GET(
 ) {
   const session = await getCurrentUser();
   if (!session) {
-    return NextResponse.json(
-      { error: "Please sign in first." },
-      { status: 401 }
-    );
+    return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
   }
-
   const { id } = await ctx.params;
-  if (session.role !== "ADMIN") {
-    const own = await getStaffById(id);
-    if (!own || own.user_id !== session.id) {
-      return NextResponse.json({ error: "You don't have permission to do this." }, { status: 403 });
-    }
+  const { staff, allowed } = await canAccess(session, id);
+  if (!staff) return NextResponse.json({ error: "Staff member not found." }, { status: 404 });
+  if (!allowed) {
+    return NextResponse.json({ error: "You don't have permission to do this." }, { status: 403 });
   }
 
   const documents = await listStaffDocuments(id);
@@ -45,68 +40,62 @@ export async function POST(
 ) {
   const session = await getCurrentUser();
   if (!session) {
-    return NextResponse.json(
-      { error: "Please sign in first." },
-      { status: 401 }
-    );
+    return NextResponse.json({ error: "Please sign in first." }, { status: 401 });
   }
-  if (session.role !== "ADMIN") {
+  const { id } = await ctx.params;
+  const { staff, allowed } = await canAccess(session, id);
+  if (!staff) return NextResponse.json({ error: "Staff member not found." }, { status: 404 });
+  if (!allowed) {
     return NextResponse.json({ error: "You don't have permission to do this." }, { status: 403 });
   }
 
-  const { id } = await ctx.params;
-  const staff = await getStaffById(id);
-  if (!staff) {
-    return NextResponse.json({ error: "Staff member not found." }, { status: 404 });
+  let formData: FormData;
+  try {
+    formData = await req.formData();
+  } catch {
+    return NextResponse.json({ error: "Could not read the upload. Try again." }, { status: 400 });
   }
-
-  const formData = await req.formData();
   const file = formData.get("file");
-  const title = String(formData.get("title") ?? "").trim();
-  const documentType = String(formData.get("documentType") ?? "").trim();
+  const title = String(formData.get("title") ?? "").trim().slice(0, 200);
+  const documentType = String(formData.get("documentType") ?? "").trim().slice(0, 100);
 
-  if (!(file instanceof File)) {
-    return NextResponse.json({ error: "A file is required." }, { status: 400 });
+  if (!(file instanceof File) || file.size === 0) {
+    return NextResponse.json({ error: "Choose a file to upload." }, { status: 400 });
   }
   if (!title) {
     return NextResponse.json({ error: "Document name is required." }, { status: 400 });
   }
-
-  const ext = ALLOWED_TYPES[file.type];
-  if (!ext) {
+  if (!ALLOWED_TYPES.has(file.type)) {
+    return NextResponse.json({ error: "Allowed file types: PDF, JPEG, PNG, WEBP." }, { status: 400 });
+  }
+  if (file.size > MAX_SIZE) {
     return NextResponse.json(
-      { error: "Allowed file types: JPEG, PNG, WEBP, PDF." },
+      { error: "The file is bigger than 4MB. Take a smaller photo or compress the PDF." },
       { status: 400 }
     );
   }
-  if (file.size > MAX_SIZE) {
-    return NextResponse.json({ error: "File must not exceed 10MB." }, { status: 400 });
-  }
 
-  const filename = `${id}-${randomUUID()}.${ext}`;
-  const buffer = Buffer.from(await file.arrayBuffer());
-
-  let fileUrl: string;
-  if (process.env.BLOB_READ_WRITE_TOKEN) {
-    const blob = await put(`staff-documents/${filename}`, buffer, {
-      access: "public",
-      contentType: file.type,
+  try {
+    const document = await addStaffDocumentWithFile({
+      id: randomUUID(),
+      staffId: id,
+      title,
+      documentType: documentType || "Other",
+      uploadedById: session.id,
+      data: Buffer.from(await file.arrayBuffer()),
+      mimeType: file.type,
+      fileName: file.name.slice(0, 200),
     });
-    fileUrl = blob.url;
-  } else {
-    const uploadDir = path.join(process.cwd(), "public", "uploads", "staff-documents");
-    await mkdir(uploadDir, { recursive: true });
-    await writeFile(path.join(uploadDir, filename), buffer);
-    fileUrl = `/uploads/staff-documents/${filename}`;
+    return NextResponse.json({ document }, { status: 201 });
+  } catch (err) {
+    if ((err as { code?: string }).code === "42P01") {
+      console.error("[staff-documents] staff_document_files is missing: run prisma/migrations/20261212_staff_document_files.sql");
+      return NextResponse.json(
+        { error: "Document storage isn't set up on the database yet. Ask the Admin to apply the latest database update." },
+        { status: 503 }
+      );
+    }
+    console.error("[staff-documents] upload failed:", err);
+    return NextResponse.json({ error: "The document could not be saved. Try again." }, { status: 500 });
   }
-
-  const document = await addStaffDocument({
-    staffId: id,
-    title,
-    documentType: documentType || "Other",
-    fileUrl,
-    uploadedById: session.id,
-  });
-
-  return NextResponse.json({ document }, { status: 201 });
 }

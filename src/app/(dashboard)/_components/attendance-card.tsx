@@ -16,6 +16,9 @@ import {
 } from "@/lib/locate";
 import { inPageCameraSupported, SelfieCamera, shrinkPhoto, stampPhoto } from "./selfie-camera";
 
+/** Why attendance was saved without GPS: a location problem, or skipped because it was too slow. */
+type NoGpsReason = GeoProblem | "slow";
+
 interface Shift {
   id: string;
   patient_id: string | null;
@@ -248,6 +251,9 @@ export function AttendanceCard() {
   }, [load]);
 
   const searchRef = useRef<Promise<GeoReading> | null>(null);
+  // "Skip location" while the phone is still searching: resolves the wait with null.
+  const skipRef = useRef<(() => void) | null>(null);
+  const [canSkip, setCanSkip] = useState(false);
   const getLocation = useCallback((): Promise<GeoReading> => {
     // One search at a time: the camera, the card and "Check in" share it.
     if (searchRef.current) return searchRef.current;
@@ -360,26 +366,45 @@ export function AttendanceCard() {
     else fileRef.current?.click();
   };
 
+  /**
+   * The location for a check-in or check-out, or why there is none. Never
+   * blocks: a phone that refuses or can't find GPS, or a tap on "Skip
+   * location", gives a reason instead, and the attendance is saved without it.
+   */
+  const locationOrReason = async (): Promise<{ pos: GeoReading | null; reason: NoGpsReason }> => {
+    if (position && isFresh(position)) return { pos: position, reason: "unavailable" };
+    const skipped = new Promise<null>((resolve) => {
+      skipRef.current = () => resolve(null);
+    });
+    setCanSkip(true);
+    try {
+      const pos = await Promise.race([getLocation(), skipped]);
+      return { pos, reason: "slow" };
+    } catch (e) {
+      return { pos: null, reason: e instanceof GeoError ? e.kind : "unavailable" };
+    } finally {
+      skipRef.current = null;
+      setCanSkip(false);
+    }
+  };
+
   const networkError = () => {
     reportProblem("network");
     setError('No internet. Your selfie is kept: tap "Send again" when the network is back.');
   };
 
   /** With noGps, the phone gave no location: the selfie and time are saved with the reason. */
-  const checkIn = async (taken: { photo: Blob; at: number }, noGps?: GeoProblem) => {
+  const checkIn = async (taken: { photo: Blob; at: number }, noGps?: NoGpsReason) => {
     if (!patientId) return;
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
-      let pos = noGps ? null : position;
-      if (!noGps && (!pos || !isFresh(pos))) {
-        try {
-          pos = await getLocation();
-        } catch (e) {
-          setError((e as Error).message);
-          return;
-        }
+      let pos: GeoReading | null = null;
+      if (!noGps) {
+        const found = await locationOrReason();
+        pos = found.pos;
+        if (!pos) noGps = found.reason;
       }
       const stamped = await stampPhoto(taken.photo, [
         stampTime(taken.at),
@@ -433,12 +458,17 @@ export function AttendanceCard() {
   };
 
   /** With noGps, checks out without a location (the phone gave none). */
-  const checkOut = async (noGps?: GeoProblem) => {
+  const checkOut = async (noGps?: NoGpsReason) => {
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
-      const pos = noGps ? null : await getLocation();
+      let pos: GeoReading | null = null;
+      if (!noGps) {
+        const found = await locationOrReason();
+        pos = found.pos;
+        if (!pos) noGps = found.reason;
+      }
       let res: Response;
       try {
         res = await fetch("/api/attendance/check-out", {
@@ -529,6 +559,15 @@ export function AttendanceCard() {
             >
               {locating ? searchingText : busy ? "Saving..." : "Check out"}
             </button>
+            {busy && canSkip && (
+              <button
+                type="button"
+                onClick={() => skipRef.current?.()}
+                className="rounded-lg border border-amber-400 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-900 hover:bg-amber-100"
+              >
+                Skip location
+              </button>
+            )}
             {geoProblem && !busy && (
               <button
                 type="button"
@@ -576,6 +615,20 @@ export function AttendanceCard() {
                       : "Saving your attendance..."
                     : "Selfie taken, not saved yet"}
                 </p>
+                {busy && canSkip && (
+                  <div className="mt-2">
+                    <button
+                      type="button"
+                      onClick={() => skipRef.current?.()}
+                      className="min-h-10 rounded-lg border border-amber-400 bg-amber-50 px-4 text-sm font-semibold text-amber-900 hover:bg-amber-100"
+                    >
+                      Skip location, check in now
+                    </button>
+                    <p className="mt-1 text-xs text-zinc-600">
+                      Your selfie and the time are saved; the Admin sees it was without location.
+                    </p>
+                  </div>
+                )}
                 {!busy && (
                   <div className="mt-2 flex flex-wrap gap-2">
                     <button

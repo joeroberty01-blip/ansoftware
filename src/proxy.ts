@@ -42,6 +42,10 @@ const PROTECTED_PREFIXES = [
   "/api/part-time-visits",
   "/an-group",
   "/api/an-group",
+  "/growth-plan",
+  "/work-reports",
+  "/api/work-reports",
+  "/api/billing-schedules",
 ];
 
 const ADMIN_ONLY_PREFIXES = [
@@ -55,6 +59,7 @@ const ADMIN_ONLY_PREFIXES = [
   "/expenses",
   "/api/bills",
   "/attendance",
+  "/growth-plan",
 ];
 // /marketing, /api/marketing, /an-group and /api/an-group are Admin or
 // Marketing Officer: the profession isn't in the session token, so those
@@ -71,6 +76,7 @@ const ID_CARD_ROUTE = /^\/api\/staff\/[^/]+\/id-card$/;
 const STAFF_SELF_ACCESS_ROUTES = [
   /^\/api\/staff\/[^/]+\/documents$/,
   /^\/api\/staff\/[^/]+\/documents\/[^/]+$/,
+  /^\/api\/staff\/[^/]+\/documents\/[^/]+\/file$/,
   /^\/api\/staff\/[^/]+\/summary$/,
 ];
 
@@ -163,5 +169,9 @@ export const config = {
     "/api/part-time-visits/:path*",
     "/an-group/:path*",
     "/api/an-group/:path*",
+    "/growth-plan/:path*",
+    "/work-reports/:path*",
+    "/api/work-reports/:path*",
+    "/api/billing-schedules/:path*",
   ],
 };

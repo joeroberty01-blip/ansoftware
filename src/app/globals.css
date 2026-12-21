@@ -94,7 +94,8 @@ select {
   color: #171717;
 }
 
-input,
+/* Not checkboxes or radios: without their native look they shrink to nothing. */
+input:not([type="checkbox"]):not([type="radio"]),
 textarea {
   -webkit-appearance: none;
   appearance: none;

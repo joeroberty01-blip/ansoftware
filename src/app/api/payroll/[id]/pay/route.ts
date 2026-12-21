@@ -6,6 +6,7 @@ import { paySalarySchema } from "@/lib/validation/payroll";
 const ERROR_RESPONSES: Record<string, { status: number; message: string }> = {
   NOT_FOUND: { status: 404, message: "Payroll not found." },
   ALREADY_PAID: { status: 400, message: "This payroll is already paid." },
+  NEGATIVE_NET: { status: 400, message: "Deductions are bigger than the pay: net salary can't be below zero." },
 };
 
 export async function POST(
@@ -39,7 +40,7 @@ export async function POST(
       method: parsed.data.paymentMethod,
       reference: parsed.data.paymentReference,
       account: parsed.data.paymentAccount,
-    });
+    }, parsed.data.edit);
     return NextResponse.json({ payroll });
   } catch (err) {
     const code = err instanceof Error ? err.message : "";

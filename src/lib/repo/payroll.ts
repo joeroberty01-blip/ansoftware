@@ -79,6 +79,13 @@ export async function paySalary(
     method: PaymentMethod;
     reference: string;
     account: string;
+  },
+  edit?: {
+    baseSalary: string;
+    allowances: string;
+    otherDeductions: string;
+    applyNssf: boolean;
+    reason: string;
   }
 ): Promise<PayrollRow> {
   return withTransaction(async (client) => {
@@ -94,6 +101,56 @@ export async function paySalary(
     const payroll = res.rows[0];
     if (!payroll) throw new Error("NOT_FOUND");
     if (payroll.status === "PAID") throw new Error("ALREADY_PAID");
+
+    // The Admin rewrote this month's amounts at payment: recalculate taxes
+    // and net pay, save them on the payroll, and log what changed and why.
+    if (edit) {
+      const calc = calculatePayroll(edit);
+      if (calc.netPay.startsWith("-")) throw new Error("NEGATIVE_NET");
+      const before = {
+        baseSalary: payroll.base_salary,
+        allowances: payroll.allowances,
+        otherDeductions: payroll.other_deductions,
+        nssf: payroll.nssf_deduction,
+        paye: payroll.paye_deduction,
+        netPay: payroll.net_pay,
+      };
+      const changedRes = await client.query(
+        `UPDATE payrolls
+            SET base_salary = $2, allowances = $3, nssf_deduction = $4, paye_deduction = $5,
+                other_deductions = $6, gross_pay = $7, net_pay = $8, updated_at = now()
+          WHERE id = $1
+          RETURNING net_pay`,
+        [payrollId, edit.baseSalary, edit.allowances, calc.nssfDeduction, calc.payeDeduction,
+         calc.otherDeductions, calc.grossPay, calc.netPay]
+      );
+      payroll.net_pay = changedRes.rows[0].net_pay;
+      await logAudit(
+        {
+          userId: paidById,
+          action: "SALARY_EDITED",
+          entity: "payroll",
+          entityId: payrollId,
+          amount: calc.netPay,
+          meta: {
+            staffId: payroll.staff_id,
+            month: payroll.month,
+            year: payroll.year,
+            reason: edit.reason,
+            before,
+            after: {
+              baseSalary: edit.baseSalary,
+              allowances: edit.allowances,
+              otherDeductions: calc.otherDeductions,
+              nssf: calc.nssfDeduction,
+              paye: calc.payeDeduction,
+              netPay: calc.netPay,
+            },
+          },
+        },
+        client
+      );
+    }
 
     const updatedRes = await client.query<PayrollRow>(
       `UPDATE payrolls

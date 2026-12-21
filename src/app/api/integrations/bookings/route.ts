@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
+import { alertNewBooking } from "@/lib/admin-alerts";
 import type { NextRequest } from "next/server";
 import { checkIntegrationKey } from "@/lib/integration-auth";
 import { createBookingSchema } from "@/lib/validation/bookings";
@@ -60,6 +61,8 @@ export async function POST(req: NextRequest) {
     sourceDetail: d.sourceDetail ? d.sourceDetail : null,
   });
 
+  // Website requests: pop up for every admin straight away.
+  after(() => alertNewBooking(booking, null));
   return NextResponse.json({ booking }, { status: 201 });
 }
 
