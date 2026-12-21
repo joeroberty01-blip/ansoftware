@@ -45,6 +45,7 @@ export default function DocumentsPage() {
   const [patients, setPatients] = useState<PatientOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [isAdmin, setIsAdmin] = useState(false);
 
   const [showAdd, setShowAdd] = useState(false);
   const [patientId, setPatientId] = useState("");
@@ -67,6 +68,10 @@ export default function DocumentsPage() {
   }, []);
 
   useEffect(() => {
+    fetch("/api/auth/me")
+      .then((r) => r.json())
+      .then((json) => setIsAdmin(json.user?.role === "ADMIN"))
+      .catch(() => {});
     load("");
     fetch("/api/patients")
       .then((r) => r.json())
@@ -129,6 +134,14 @@ export default function DocumentsPage() {
         <h1 className="text-2xl font-bold tracking-tight text-zinc-900">Documents</h1>
         <div className="flex gap-2">
           <ListToolbar filename="documents" columns={CSV_COLUMNS} rows={documents} />
+          {isAdmin && (
+            <Link
+              href="/documents/stamp"
+              className="rounded-lg border border-zinc-300 px-4 py-2 text-sm font-semibold text-zinc-800 shadow-sm transition-colors hover:border-zinc-400 hover:bg-zinc-50 print:hidden"
+            >
+              Stamp a document
+            </Link>
+          )}
           <button
             type="button"
             onClick={() => setShowAdd((v) => !v)}

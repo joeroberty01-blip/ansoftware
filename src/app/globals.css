@@ -300,3 +300,39 @@ tbody tr td {
   table[data-rt] td[data-label=""] { justify-content: flex-end; }
   div[class*="overflow-x-auto"]:has(> table[data-rt]) { overflow-x: visible; }
 }
+
+/* Sliders (the global reset above removes the native look): used by the stamp tool */
+input[type="range"].stamp-range {
+  height: 1.5rem;
+  background: transparent;
+  cursor: pointer;
+}
+input[type="range"].stamp-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: #d4d4d8;
+}
+input[type="range"].stamp-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  margin-top: -8px;
+  border-radius: 9999px;
+  background: var(--color-brand-blue);
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
+}
+input[type="range"].stamp-range::-moz-range-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: #d4d4d8;
+}
+input[type="range"].stamp-range::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--color-brand-blue);
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.35);
+}
