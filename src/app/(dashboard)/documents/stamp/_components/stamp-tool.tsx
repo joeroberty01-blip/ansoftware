@@ -7,22 +7,47 @@ import {
   DEFAULT_POSITION,
   DEFAULT_WIDTH,
   MAX_FILE_BYTES,
+  SIGNATURE_WIDTH,
   fetchStamp,
+  formatStampDate,
   pagesFor,
   stampImage,
   stampName,
   stampPdf,
   stampedFileName,
+  todayLocal,
+  withDate,
+  type ArtName,
   type PageTarget,
+  type PlacedArt,
+  type SignatureName,
   type StampArt,
   type StampLook,
-  type StampName,
   type StampShape,
 } from "@/lib/stamp";
 
 type LoadedDoc =
   | { kind: "pdf"; file: File; bytes: ArrayBuffer; task: PDFDocumentLoadingTask; pdf: PDFDocumentProxy; pages: number }
   | { kind: "image"; file: File; url: string };
+
+type ItemId = "stamp" | "jr" | "ef";
+interface Box {
+  cx: number;
+  cy: number;
+  width: number;
+  rotation: number;
+}
+
+const SIGNERS: { id: "jr" | "ef"; label: string; art: SignatureName }[] = [
+  { id: "jr", label: "J.R. Yusuph", art: "sig-jr" },
+  { id: "ef", label: "E.F. Emmanuel", art: "sig-ef" },
+];
+
+const defaultBoxes = (shape: StampShape): Record<ItemId, Box> => ({
+  stamp: { ...DEFAULT_POSITION, width: DEFAULT_WIDTH[shape], rotation: 0 },
+  jr: { cx: 0.22, cy: 0.86, width: SIGNATURE_WIDTH, rotation: 0 },
+  ef: { cx: 0.47, cy: 0.86, width: SIGNATURE_WIDTH, rotation: 0 },
+});
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
@@ -42,18 +67,26 @@ export function StampTool() {
 
   const [shape, setShape] = useState<StampShape>("round");
   const [look, setLook] = useState<StampLook>("clean");
-  const [width, setWidth] = useState(DEFAULT_WIDTH.round);
-  const [rotation, setRotation] = useState(0);
-  const [pos, setPos] = useState(DEFAULT_POSITION);
+  const [boxes, setBoxes] = useState<Record<ItemId, Box>>(() => defaultBoxes("round"));
+  const [selected, setSelected] = useState<ItemId>("stamp");
+  const [signOn, setSignOn] = useState<Record<"jr" | "ef", boolean>>({ jr: false, ef: false });
   const [scope, setScope] = useState<PageTarget>("current");
 
   const [stamp, setStamp] = useState<StampArt | null>(null);
-  const stamps = useRef(new Map<StampName, StampArt>());
+  const [useDate, setUseDate] = useState(true);
+  const [date, setDate] = useState(""); // filled with today's date when a file is chosen
+  const [dated, setDated] = useState<{ key: string; art: StampArt } | null>(null);
+  const [arts, setArts] = useState<Partial<Record<ArtName, StampArt>>>({});
+
+  const stamps = useRef(new Map<ArtName, StampArt>());
+  const asked = useRef(new Set<ArtName>());
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pictureRef = useRef<HTMLImageElement>(null);
-  const stampRef = useRef<HTMLImageElement>(null);
-  const grab = useRef<{ dx: number; dy: number } | null>(null);
+  const grab = useRef<{ id: ItemId; dx: number; dy: number } | null>(null);
+
+  const updateBox = (id: ItemId, patch: Partial<Box>) =>
+    setBoxes((b) => ({ ...b, [id]: { ...b[id], ...patch } }));
 
   // load (and remember) the stamp artwork for the chosen shape + look
   useEffect(() => {
@@ -74,6 +107,49 @@ export function StampTool() {
       live = false;
     };
   }, [shape, look]);
+
+  // load a signature the first time it is switched on
+  useEffect(() => {
+    for (const s of SIGNERS) {
+      if (!signOn[s.id] || asked.current.has(s.art)) continue;
+      asked.current.add(s.art);
+      fetchStamp(s.art)
+        .then((art) => setArts((a) => ({ ...a, [s.art]: art })))
+        .catch(() => {
+          asked.current.delete(s.art);
+          setError("Could not load the signature. Please refresh the page.");
+        });
+    }
+  }, [signOn]);
+
+  // the stamp with the red date line under it
+  const dateText = useDate ? formatStampDate(date) : null;
+  useEffect(() => {
+    if (!stamp || !dateText) return;
+    let live = true;
+    let made: StampArt | null = null;
+    withDate(stamp, dateText)
+      .then((art) => {
+        if (!live) {
+          URL.revokeObjectURL(art.url);
+          return;
+        }
+        made = art;
+        setDated({ key: `${stamp.name}|${dateText}`, art });
+      })
+      .catch(() => live && setError("Could not add the date to the stamp."));
+    return () => {
+      live = false;
+      if (made) URL.revokeObjectURL(made.url);
+    };
+  }, [stamp, dateText]);
+  const shown = stamp && dateText && dated?.key === `${stamp.name}|${dateText}` ? dated.art : stamp;
+
+  // everything that is switched on, ready to be drawn
+  const signers = SIGNERS.filter((s) => signOn[s.id]);
+  const signerArt = (s: (typeof SIGNERS)[number]) => arts[s.art];
+  const notReady = (!!dateText && shown === stamp) || signers.some((s) => !signerArt(s));
+  const several = signers.length > 0;
 
   // draw the current PDF page behind the stamp
   useEffect(() => {
@@ -146,7 +222,9 @@ export function StampTool() {
         setAspect(probe.naturalHeight / probe.naturalWidth);
         setDoc({ kind: "image", file, url });
       }
-      setPos(DEFAULT_POSITION);
+      setBoxes(defaultBoxes(shape));
+      setSelected("stamp");
+      setDate(todayLocal()); // every new document starts with today's date
     } catch (e) {
       const name = (e as { name?: string })?.name;
       setError(
@@ -159,27 +237,28 @@ export function StampTool() {
     }
   }
 
-  // ---- placing the stamp: drag it, tap the page, or use the arrow keys ----
+  // ---- placing things: drag them, tap the page, or use the arrow keys ----
   const pointerFraction = (e: { clientX: number; clientY: number }) => {
     const r = boxRef.current?.getBoundingClientRect();
     if (!r) return null;
     return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
   };
-  const place = (x: number, y: number) => setPos({ cx: clamp(x, 0, 1), cy: clamp(y, 0, 1) });
+  const place = (id: ItemId, x: number, y: number) => updateBox(id, { cx: clamp(x, 0, 1), cy: clamp(y, 0, 1) });
 
-  function onStampDown(e: React.PointerEvent<HTMLImageElement>) {
+  function onItemDown(id: ItemId, e: React.PointerEvent<HTMLImageElement>) {
     const f = pointerFraction(e);
     if (!f) return;
-    grab.current = { dx: f.x - pos.cx, dy: f.y - pos.cy };
+    setSelected(id);
+    grab.current = { id, dx: f.x - boxes[id].cx, dy: f.y - boxes[id].cy };
     e.currentTarget.setPointerCapture(e.pointerId);
     e.preventDefault();
   }
-  function onStampMove(e: React.PointerEvent<HTMLImageElement>) {
-    if (!grab.current) return;
+  function onItemMove(id: ItemId, e: React.PointerEvent<HTMLImageElement>) {
+    if (grab.current?.id !== id) return;
     const f = pointerFraction(e);
-    if (f) place(f.x - grab.current.dx, f.y - grab.current.dy);
+    if (f) place(id, f.x - grab.current.dx, f.y - grab.current.dy);
   }
-  function onStampKey(e: React.KeyboardEvent<HTMLImageElement>) {
+  function onItemKey(id: ItemId, e: React.KeyboardEvent<HTMLImageElement>) {
     const step = e.shiftKey ? 0.02 : 0.004;
     const move: Record<string, [number, number]> = {
       ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step],
@@ -187,34 +266,44 @@ export function StampTool() {
     const m = move[e.key];
     if (!m) return;
     e.preventDefault();
-    place(pos.cx + m[0], pos.cy + m[1]);
+    place(id, boxes[id].cx + m[0], boxes[id].cy + m[1]);
   }
   function onPageClick(e: React.MouseEvent<HTMLDivElement>) {
-    if (e.target === stampRef.current) return;
+    if ((e.target as HTMLElement).dataset.item) return;
     const f = pointerFraction(e);
-    if (f) place(f.x, f.y);
+    if (f) place(selected, f.x, f.y);
+  }
+
+  function toggleSigner(id: "jr" | "ef") {
+    const on = !signOn[id];
+    setSignOn((s) => ({ ...s, [id]: on }));
+    setSelected(on ? id : "stamp");
   }
 
   async function onDownload() {
-    if (!doc || !stamp) return;
+    if (!doc || !shown || notReady) return;
     setBusy(true);
     setError(null);
     try {
-      const placement = { ...pos, width, rotation };
+      const items: PlacedArt[] = [{ art: shown, placement: boxes.stamp }];
+      for (const s of signers) {
+        const art = signerArt(s);
+        if (art) items.push({ art, placement: boxes[s.id] });
+      }
       let blob: Blob;
       let fileName: string;
       let pages = 1;
       if (doc.kind === "pdf") {
         const targets = pagesFor(scope, pageNo - 1, doc.pages);
         pages = targets.length;
-        const out = await stampPdf(doc.bytes, stamp, placement, targets);
+        const out = await stampPdf(doc.bytes, items, targets);
         blob = new Blob([new Uint8Array(out)], { type: "application/pdf" });
         fileName = stampedFileName(doc.file.name, "pdf");
       } else {
         const picture = pictureRef.current;
         if (!picture) throw new Error("The picture is not ready yet.");
         const asPng = doc.file.type === "image/png";
-        blob = await stampImage(picture, stamp, placement, asPng);
+        blob = await stampImage(picture, items, asPng);
         fileName = stampedFileName(doc.file.name, asPng ? "png" : "jpg");
       }
       const link = document.createElement("a");
@@ -226,7 +315,13 @@ export function StampTool() {
       void fetch("/api/documents/stamp-log", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fileName: doc.file.name, pages, stamp: stamp.name }),
+        body: JSON.stringify({
+          fileName: doc.file.name,
+          pages,
+          stamp: shown.name,
+          date: dateText ?? undefined,
+          signatures: signers.length ? signers.map((s) => s.art) : undefined,
+        }),
       }).catch(() => {});
     } catch (e) {
       const message = e instanceof Error ? e.message : "";
@@ -241,6 +336,10 @@ export function StampTool() {
   }
 
   const multiPage = doc?.kind === "pdf" && doc.pages > 1;
+  const current = boxes[selected];
+  const selectedLabel = selected === "stamp" ? "stamp" : SIGNERS.find((s) => s.id === selected)?.label ?? "";
+  const outline = (id: ItemId) =>
+    several && selected === id ? " outline outline-1 outline-dashed outline-brand-blue" : "";
 
   return (
     <div className="flex flex-col gap-6 p-6">
@@ -251,8 +350,9 @@ export function StampTool() {
           </Link>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-zinc-900">Stamp a document</h1>
           <p className="mt-1 max-w-2xl text-sm text-zinc-600">
-            Choose a PDF or a picture, place the company stamp where you want it, then download the stamped copy.
-            The document stays on your device: it is not uploaded, and only the file name is noted in the activity log.
+            Choose a PDF or a picture, place the company stamp (and signatures, if needed) where you want them, then
+            download the stamped copy. The document stays on your device: it is not uploaded, and only the file name
+            is noted in the activity log.
           </p>
         </div>
       </div>
@@ -316,30 +416,59 @@ export function StampTool() {
                   // eslint-disable-next-line @next/next/no-img-element
                   <img ref={pictureRef} src={doc.url} alt="Document preview" className="absolute inset-0 h-full w-full select-none" draggable={false} />
                 )}
-                {stamp && (
+                {shown && (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    ref={stampRef}
-                    src={stamp.url}
+                    data-item="stamp"
+                    src={shown.url}
                     alt="Company stamp: drag to move"
                     tabIndex={0}
                     draggable={false}
-                    onPointerDown={onStampDown}
-                    onPointerMove={onStampMove}
+                    onPointerDown={(e) => onItemDown("stamp", e)}
+                    onPointerMove={(e) => onItemMove("stamp", e)}
                     onPointerUp={() => (grab.current = null)}
                     onPointerCancel={() => (grab.current = null)}
-                    onKeyDown={onStampKey}
-                    className="absolute cursor-move touch-none select-none outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-blue"
+                    onKeyDown={(e) => onItemKey("stamp", e)}
+                    onFocus={() => setSelected("stamp")}
+                    className={`absolute cursor-move touch-none select-none outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-blue${outline("stamp")}`}
                     style={{
-                      left: `${pos.cx * 100}%`,
-                      top: `${pos.cy * 100}%`,
-                      width: `${width * 100}%`,
-                      transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
+                      left: `${boxes.stamp.cx * 100}%`,
+                      top: `${boxes.stamp.cy * 100}%`,
+                      width: `${boxes.stamp.width * 100}%`,
+                      transform: `translate(-50%, -50%) rotate(${boxes.stamp.rotation}deg)`,
                     }}
                   />
                 )}
+                {signers.map((s) => {
+                  const art = signerArt(s);
+                  if (!art) return null;
+                  return (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      key={s.id}
+                      data-item={s.id}
+                      src={art.url}
+                      alt={`Signature of ${s.label}: drag to move`}
+                      tabIndex={0}
+                      draggable={false}
+                      onPointerDown={(e) => onItemDown(s.id, e)}
+                      onPointerMove={(e) => onItemMove(s.id, e)}
+                      onPointerUp={() => (grab.current = null)}
+                      onPointerCancel={() => (grab.current = null)}
+                      onKeyDown={(e) => onItemKey(s.id, e)}
+                      onFocus={() => setSelected(s.id)}
+                      className={`absolute cursor-move touch-none select-none outline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-blue${outline(s.id)}`}
+                      style={{
+                        left: `${boxes[s.id].cx * 100}%`,
+                        top: `${boxes[s.id].cy * 100}%`,
+                        width: `${boxes[s.id].width * 100}%`,
+                        transform: `translate(-50%, -50%) rotate(${boxes[s.id].rotation}deg)`,
+                      }}
+                    />
+                  );
+                })}
               </div>
-              <p className="text-xs text-zinc-500">Drag the stamp, or tap the page to place it there.</p>
+              <p className="text-xs text-zinc-500">Drag the stamp or a signature, or tap the page to place the selected one there.</p>
             </>
           )}
         </div>
@@ -366,10 +495,10 @@ export function StampTool() {
           <div>
             <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-500">Stamp</div>
             <div className="flex gap-1 rounded-lg bg-zinc-100 p-1">
-              <button type="button" className={segmentClass(shape === "round")} onClick={() => { setShape("round"); setWidth(DEFAULT_WIDTH.round); }}>
+              <button type="button" className={segmentClass(shape === "round")} onClick={() => { setShape("round"); updateBox("stamp", { width: DEFAULT_WIDTH.round }); }}>
                 Round
               </button>
-              <button type="button" className={segmentClass(shape === "rect")} onClick={() => { setShape("rect"); setWidth(DEFAULT_WIDTH.rect); }}>
+              <button type="button" className={segmentClass(shape === "rect")} onClick={() => { setShape("rect"); updateBox("stamp", { width: DEFAULT_WIDTH.rect }); }}>
                 Rectangle
               </button>
             </div>
@@ -383,25 +512,92 @@ export function StampTool() {
             </div>
           </div>
 
+          {doc && (
+            <div>
+              <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-500">Date (shown in red)</div>
+              <div className="flex gap-1 rounded-lg bg-zinc-100 p-1">
+                <button type="button" className={segmentClass(useDate)} onClick={() => setUseDate(true)}>
+                  With date
+                </button>
+                <button type="button" className={segmentClass(!useDate)} onClick={() => setUseDate(false)}>
+                  No date
+                </button>
+              </div>
+              {useDate && (
+                <>
+                  <input
+                    type="date"
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                    className="mt-2 w-full rounded border border-zinc-300 px-2 py-1.5 text-sm"
+                  />
+                  <p className="mt-1 text-xs text-zinc-500">
+                    {dateText ? `Stamp will show ${dateText}.` : "Pick a date, or choose No date."}
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+
+          {doc && (
+            <div>
+              <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-500">Signatures (blue)</div>
+              <div className="flex gap-2">
+                {SIGNERS.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    aria-pressed={signOn[s.id]}
+                    onClick={() => toggleSigner(s.id)}
+                    className={`flex-1 rounded-lg border px-2 py-1.5 text-sm font-medium transition-colors ${
+                      signOn[s.id]
+                        ? "border-brand-blue bg-brand-blue text-white shadow-sm"
+                        : "border-zinc-300 text-zinc-700 hover:bg-zinc-50"
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1 text-xs text-zinc-500">Tap a name to add or remove that signature.</p>
+            </div>
+          )}
+
+          {several && (
+            <div>
+              <div className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-500">Adjust</div>
+              <div className="flex gap-1 rounded-lg bg-zinc-100 p-1">
+                <button type="button" className={segmentClass(selected === "stamp")} onClick={() => setSelected("stamp")}>
+                  Stamp
+                </button>
+                {signers.map((s) => (
+                  <button key={s.id} type="button" className={segmentClass(selected === s.id)} onClick={() => setSelected(s.id)}>
+                    {s.label.split(" ")[0]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <label className="block">
             <div className="mb-1 flex justify-between text-sm">
-              <span className="font-medium text-zinc-800">Size</span>
-              <span className="text-zinc-500">{Math.round(width * 100)}% of page width</span>
+              <span className="font-medium text-zinc-800">Size{several ? ` (${selectedLabel})` : ""}</span>
+              <span className="text-zinc-500">{Math.round(current.width * 100)}% of page width</span>
             </div>
-            <input type="range" min={8} max={60} value={Math.round(width * 100)} onChange={(e) => setWidth(Number(e.target.value) / 100)} className="stamp-range w-full" />
+            <input type="range" min={8} max={60} value={Math.round(current.width * 100)} onChange={(e) => updateBox(selected, { width: Number(e.target.value) / 100 })} className="stamp-range w-full" />
           </label>
 
           <label className="block">
             <div className="mb-1 flex justify-between text-sm">
-              <span className="font-medium text-zinc-800">Tilt</span>
-              <span className="text-zinc-500">{rotation}°</span>
+              <span className="font-medium text-zinc-800">Tilt{several ? ` (${selectedLabel})` : ""}</span>
+              <span className="text-zinc-500">{current.rotation}°</span>
             </div>
-            <input type="range" min={-45} max={45} value={rotation} onChange={(e) => setRotation(Number(e.target.value))} className="stamp-range w-full" />
+            <input type="range" min={-45} max={45} value={current.rotation} onChange={(e) => updateBox(selected, { rotation: Number(e.target.value) })} className="stamp-range w-full" />
           </label>
 
           <button
             type="button"
-            onClick={() => { setPos(DEFAULT_POSITION); setRotation(0); setWidth(DEFAULT_WIDTH[shape]); }}
+            onClick={() => setBoxes((b) => ({ ...b, [selected]: defaultBoxes(shape)[selected] }))}
             className="self-start text-sm font-medium text-brand-blue hover:underline"
           >
             Reset position and size
@@ -421,7 +617,7 @@ export function StampTool() {
 
           <button
             type="button"
-            disabled={!doc || !stamp || busy}
+            disabled={!doc || !shown || notReady || busy}
             onClick={onDownload}
             className="rounded-lg bg-brand-blue px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand-blue-dark disabled:cursor-not-allowed disabled:opacity-50"
           >

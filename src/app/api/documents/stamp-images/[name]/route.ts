@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { STAMP_NAMES, STAMP_PNG_BASE64 } from "@/lib/stamp-assets";
+import { SIGNATURE_PNG_BASE64, STAMP_PNG_BASE64 } from "@/lib/stamp-assets";
 
-// The company stamp artwork. Only a signed-in Admin may fetch it; the browser
+const ART: Record<string, string> = { ...STAMP_PNG_BASE64, ...SIGNATURE_PNG_BASE64 };
+
+// The company stamp and the two signatures. Only a signed-in Admin may fetch it; the browser
 // then applies it to the document on the Admin's own device.
 const cache = new Map<string, Buffer>();
 
@@ -22,13 +24,13 @@ export async function GET(
   }
 
   const { name } = await ctx.params;
-  if (!(STAMP_NAMES as readonly string[]).includes(name)) {
-    return NextResponse.json({ error: "Stamp not found." }, { status: 404 });
+  if (!Object.hasOwn(ART, name)) {
+    return NextResponse.json({ error: "Not found." }, { status: 404 });
   }
 
   let png = cache.get(name);
   if (!png) {
-    png = Buffer.from(STAMP_PNG_BASE64[name as keyof typeof STAMP_PNG_BASE64], "base64");
+    png = Buffer.from(ART[name], "base64");
     cache.set(name, png);
   }
 

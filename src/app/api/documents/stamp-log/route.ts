@@ -2,15 +2,17 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
-import { STAMP_NAMES } from "@/lib/stamp-assets";
+import { SIGNATURE_NAMES, STAMP_NAMES } from "@/lib/stamp-assets";
 
 // Stamping happens in the browser, so the document itself never reaches the
 // server. This only records WHO stamped WHAT (file name, page count, which
-// stamp) in the audit log.
+// stamp, date shown) in the audit log.
 const bodySchema = z.object({
   fileName: z.string().trim().min(1).max(200),
   pages: z.number().int().min(1).max(5000),
   stamp: z.enum(STAMP_NAMES),
+  date: z.string().trim().max(20).optional(),
+  signatures: z.array(z.enum(SIGNATURE_NAMES)).max(2).optional(),
 });
 
 export async function POST(req: Request) {
