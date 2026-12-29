@@ -25,6 +25,7 @@ import {
   UserPlus,
   Phone,
   TrendingUp,
+  ShieldCheck,
   type LucideIcon,
 } from "@/components/icons";
 import type { UserRole } from "@/lib/types";
@@ -101,6 +102,13 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Auto Invoicing",
     href: "/billing/auto",
     icon: Repeat,
+    area: "billing",
+    group: "billing",
+  },
+  {
+    label: "Afya Insurance",
+    href: "/insurance",
+    icon: ShieldCheck,
     area: "billing",
     group: "billing",
   },
